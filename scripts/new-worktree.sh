@@ -64,10 +64,12 @@ cd "$RepoRoot"
 
 git fetch origin "$BaseBranch" 2>/dev/null || true
 
-if git show-ref --verify --quiet "refs/heads/$BaseBranch"; then
-  StartPoint="$BaseBranch"
-elif git show-ref --verify --quiet "refs/remotes/origin/$BaseBranch"; then
+# Prefer origin/<base> after fetch so the worktree starts from the latest tip.
+# --no-track avoids setting upstream to origin/<base> (plain `git push` stay safe).
+if git show-ref --verify --quiet "refs/remotes/origin/$BaseBranch"; then
   StartPoint="origin/$BaseBranch"
+elif git show-ref --verify --quiet "refs/heads/$BaseBranch"; then
+  StartPoint="$BaseBranch"
 else
   echo "Base branch '$BaseBranch' not found" >&2
   exit 1
@@ -76,7 +78,7 @@ fi
 if git show-ref --verify --quiet "refs/heads/$Branch"; then
   git worktree add "$WorktreePath" "$Branch"
 else
-  git worktree add -b "$Branch" "$WorktreePath" "$StartPoint"
+  git worktree add -b "$Branch" "$WorktreePath" "$StartPoint" --no-track
 fi
 
 echo

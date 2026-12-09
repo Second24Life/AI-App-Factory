@@ -58,8 +58,14 @@ Details: [AGENTS.md](./AGENTS.md).
 git clone <this-repo> ai-app-factory
 cd ai-app-factory
 npm install
-npm run lint
-npm run typecheck
+npm run ci   # format + lint + typecheck + root & workspace tests
+```
+
+Text files are LF via `.gitattributes` (`eol=lf`). On an existing Windows clone that still has CRLF working-tree files after pulling this change, renormalize once:
+
+```powershell
+git add --renormalize .
+git status   # review, then commit if you maintain a fork; otherwise re-clone
 ```
 
 ### Start a parallel task worktree
