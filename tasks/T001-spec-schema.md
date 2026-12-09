@@ -4,8 +4,8 @@
 id: T001
 title: Spec schema & intake types
 agent: claude
-status: ready
-assignee: null
+status: in_progress
+assignee: claude
 dependencies: []
 owns:
   - packages/core/**
