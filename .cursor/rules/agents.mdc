@@ -1,0 +1,16 @@
+---
+description: AI App Factory — follow AGENTS.md as the single source of truth
+alwaysApply: true
+---
+
+# Cursor agent rules
+
+All coding standards, architecture conventions, branch/PR rules, definition of done, and conflict-avoidance policy live in **[AGENTS.md](../../AGENTS.md)** at the repository root.
+
+## Cursor-specific notes
+
+- Prefer tasks marked `agent: cursor` (often `packages/cli`, `packages/pipeline`, `templates/`).
+- Branch names: `cursor/<task-id>-<slug>` (or the platform-required `cursor/<slug>-XXXX` form when mandated).
+- One task per worktree; never share a worktree with Claude Code.
+- Keep PRs small; rebase onto `master` before review.
+- Do not copy policy into this file — change `AGENTS.md` via an orchestrator-approved task.

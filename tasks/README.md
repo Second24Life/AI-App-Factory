@@ -1,0 +1,43 @@
+# Task board — AI App Factory MVP
+
+Lightweight markdown board. One file per task. Orchestrator assigns; agents update status and Report sections.
+
+## Status legend
+
+| Status | Meaning |
+|--------|---------|
+| `ready` | Unblocked; can be claimed |
+| `in_progress` | Agent working |
+| `blocked` | Waiting on dependency or decision |
+| `review` | PR open |
+| `done` | Merged |
+| `cancelled` | Won't do |
+
+## How agents use this board
+
+1. Read [AGENTS.md](../AGENTS.md).  
+2. Pick a `ready` task matching your agent (or `either`).  
+3. Honor `dependencies` and `owns`.  
+4. Work in a worktree ([scripts/README.md](../scripts/README.md)).  
+5. Open a small PR; fill **Report** in the task file.
+
+## MVP backlog (parallel split)
+
+| ID | Title | Agent | Depends | Status |
+|----|-------|-------|---------|--------|
+| [T001](./T001-spec-schema.md) | Spec schema & intake types | Claude | — | ready |
+| [T002](./T002-planner-skeleton.md) | Planner module skeleton | Claude | T001 | ready\* |
+| [T003](./T003-generator-interface.md) | Generator package interface | Claude | T001 | ready\* |
+| [T004](./T004-validator-runner.md) | Validator build runner | Claude | T001 | ready\* |
+| [T005](./T005-cli-scaffold.md) | CLI scaffold (`aaf`) | Cursor | — | ready |
+| [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | ready |
+| [T007](./T007-pipeline-orchestrator.md) | Pipeline orchestrator wiring | Cursor | T001–T004 stubs | blocked |
+| [T008](./T008-e2e-smoke-harness.md) | E2E smoke harness | Cursor | T005, T007 | blocked |
+
+\*T002–T004 can start in parallel once T001’s exported types land (or against agreed stub interfaces in the same PR series). Prefer merging T001 first.
+
+## Parallelism notes
+
+- **Claude** owns core/generator/validator packages — can run T002, T003, T004 in three worktrees after T001.  
+- **Cursor** owns CLI + templates immediately (T005 ∥ T006), then pipeline/e2e after stubs exist.  
+- Do not touch another task’s `owns:` paths.
