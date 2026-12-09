@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+!.env.example
+.turbo/
+.cache/
+*.tsbuildinfo
+aaf-worktrees/
+.aaf-worktrees/
+.idea/
+.vscode/*
+!.vscode/extensions.json
