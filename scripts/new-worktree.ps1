@@ -5,6 +5,8 @@
 .DESCRIPTION
   Creates ../aaf-worktrees/<agent>-<task-id> checked out on
   <agent>/<task-id>-<slug> from the latest base branch (default: master).
+  New branches are created with --no-track so a plain `git push` cannot
+  target origin/master (or other base) by accident.
 
 .PARAMETER Agent
   Agent name: claude | cursor
@@ -40,12 +42,61 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# Windows PowerShell 5.1 treats native-command stderr as ErrorRecords. With
+# $ErrorActionPreference = 'Stop' that becomes a terminating NativeCommandError
+# (e.g. `git fetch` progress). Temporarily lower EAP and rely on $LASTEXITCODE.
+function Invoke-Git {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string[]]$GitArguments,
+
+    [switch]$AllowFail
+  )
+
+  $previousEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    # 2>&1 merges stderr into the success stream as ErrorRecords; with EAP
+    # Continue those do not terminate. PS 7+ also honors this pattern.
+    $raw = & git @GitArguments 2>&1
+    $code = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $previousEap
+  }
+
+  $lines = @(
+    foreach ($item in @($raw)) {
+      if ($item -is [System.Management.Automation.ErrorRecord]) {
+        $item.ToString()
+      }
+      else {
+        "$item"
+      }
+    }
+  )
+
+  if (-not $AllowFail -and $code -ne 0) {
+    $detail = ($lines -join "`n").Trim()
+    if ([string]::IsNullOrWhiteSpace($detail)) {
+      $detail = "(no output)"
+    }
+    throw "git $($GitArguments -join ' ') failed (exit $code): $detail"
+  }
+
+  return [pscustomobject]@{
+    ExitCode = $code
+    Lines    = $lines
+  }
+}
+
 function Get-RepoRoot {
-  $root = git rev-parse --show-toplevel 2>$null
-  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
+  $result = Invoke-Git -GitArguments @('rev-parse', '--show-toplevel') -AllowFail
+  $root = if ($result.Lines.Count -gt 0) { $result.Lines[0].Trim() } else { '' }
+  if ($result.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
     throw 'Run this script from inside the AI App Factory git repository.'
   }
-  return $root.Trim()
+  return $root
 }
 
 function Assert-SafeToken {
@@ -53,6 +104,12 @@ function Assert-SafeToken {
   if ($Value -notmatch $Pattern) {
     throw "Invalid ${Name}: '${Value}'. Expected to match ${Pattern}"
   }
+}
+
+function Test-GitRef {
+  param([string]$Ref)
+  $result = Invoke-Git -GitArguments @('show-ref', '--verify', '--quiet', $Ref) -AllowFail
+  return ($result.ExitCode -eq 0)
 }
 
 $repoRoot = Get-RepoRoot
@@ -91,31 +148,29 @@ New-Item -ItemType Directory -Force -Path $WorktreesRoot | Out-Null
 
 Push-Location $repoRoot
 try {
-  git fetch origin $BaseBranch 2>$null
-  git show-ref --verify --quiet "refs/heads/$BaseBranch"
-  if ($LASTEXITCODE -ne 0) {
-    git show-ref --verify --quiet "refs/remotes/origin/$BaseBranch"
-    if ($LASTEXITCODE -ne 0) {
-      throw "Base branch '$BaseBranch' not found locally or on origin."
-    }
-  }
+  # Fetch may write progress to stderr; ignore non-zero (offline / no remote).
+  [void](Invoke-Git -GitArguments @('fetch', 'origin', $BaseBranch) -AllowFail)
 
-  $startPoint = $BaseBranch
-  git show-ref --verify --quiet "refs/heads/$BaseBranch"
-  if ($LASTEXITCODE -ne 0) {
+  $remoteRef = "refs/remotes/origin/$BaseBranch"
+  $localRef = "refs/heads/$BaseBranch"
+  if (Test-GitRef -Ref $remoteRef) {
     $startPoint = "origin/$BaseBranch"
   }
-
-  git show-ref --verify --quiet "refs/heads/$branch"
-  if ($LASTEXITCODE -eq 0) {
-    git worktree add $worktreePath $branch
+  elseif (Test-GitRef -Ref $localRef) {
+    $startPoint = $BaseBranch
   }
   else {
-    git worktree add -b $branch $worktreePath $startPoint
+    throw "Base branch '$BaseBranch' not found locally or on origin."
   }
 
-  if ($LASTEXITCODE -ne 0) {
-    throw 'git worktree add failed.'
+  if (Test-GitRef -Ref "refs/heads/$branch") {
+    [void](Invoke-Git -GitArguments @('worktree', 'add', $worktreePath, $branch))
+  }
+  else {
+    # --no-track: do not set upstream to origin/<base>, so plain `git push` is safe.
+    [void](Invoke-Git -GitArguments @(
+        'worktree', 'add', '-b', $branch, $worktreePath, $startPoint, '--no-track'
+      ))
   }
 }
 finally {

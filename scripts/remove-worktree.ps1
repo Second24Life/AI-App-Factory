@@ -30,12 +30,57 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# See new-worktree.ps1 — same PS 5.1 stderr / NativeCommandError guard.
+function Invoke-Git {
+  param(
+    [Parameter(Mandatory = $true)]
+    [string[]]$GitArguments,
+
+    [switch]$AllowFail
+  )
+
+  $previousEap = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $raw = & git @GitArguments 2>&1
+    $code = $LASTEXITCODE
+  }
+  finally {
+    $ErrorActionPreference = $previousEap
+  }
+
+  $lines = @(
+    foreach ($item in @($raw)) {
+      if ($item -is [System.Management.Automation.ErrorRecord]) {
+        $item.ToString()
+      }
+      else {
+        "$item"
+      }
+    }
+  )
+
+  if (-not $AllowFail -and $code -ne 0) {
+    $detail = ($lines -join "`n").Trim()
+    if ([string]::IsNullOrWhiteSpace($detail)) {
+      $detail = "(no output)"
+    }
+    throw "git $($GitArguments -join ' ') failed (exit $code): $detail"
+  }
+
+  return [pscustomobject]@{
+    ExitCode = $code
+    Lines    = $lines
+  }
+}
+
 function Get-RepoRoot {
-  $root = git rev-parse --show-toplevel 2>$null
-  if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
+  $result = Invoke-Git -GitArguments @('rev-parse', '--show-toplevel') -AllowFail
+  $root = if ($result.Lines.Count -gt 0) { $result.Lines[0].Trim() } else { '' }
+  if ($result.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($root)) {
     throw 'Run this script from inside the AI App Factory git repository.'
   }
-  return $root.Trim()
+  return $root
 }
 
 $repoRoot = Get-RepoRoot
@@ -67,23 +112,25 @@ $worktreePath = Join-Path $WorktreesRoot $dirName
 Push-Location $repoRoot
 try {
   if (Test-Path -LiteralPath $worktreePath) {
-    git worktree remove --force $worktreePath
-    if ($LASTEXITCODE -ne 0) {
-      throw "Failed to remove worktree at $worktreePath"
-    }
+    [void](Invoke-Git -GitArguments @('worktree', 'remove', '--force', $worktreePath))
     Write-Host "Removed worktree: $worktreePath"
   }
   else {
     Write-Host "Worktree path not found (ok): $worktreePath"
-    git worktree prune
+    [void](Invoke-Git -GitArguments @('worktree', 'prune') -AllowFail)
   }
 
   if ($DeleteBranch) {
-    $branches = git for-each-ref --format='%(refname:short)' "refs/heads/$Agent/$TaskId-*"
-    foreach ($b in $branches) {
-      if (-not [string]::IsNullOrWhiteSpace($b)) {
-        git branch -D $b.Trim()
-        Write-Host "Deleted branch: $($b.Trim())"
+    $listed = Invoke-Git -GitArguments @(
+      'for-each-ref',
+      '--format=%(refname:short)',
+      "refs/heads/$Agent/$TaskId-*"
+    ) -AllowFail
+    foreach ($b in $listed.Lines) {
+      $name = "$b".Trim()
+      if (-not [string]::IsNullOrWhiteSpace($name)) {
+        [void](Invoke-Git -GitArguments @('branch', '-D', $name))
+        Write-Host "Deleted branch: $name"
       }
     }
   }

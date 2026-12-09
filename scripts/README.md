@@ -23,7 +23,9 @@ cd C:\path\to\ai-app-factory
 ./scripts/new-worktree.sh claude t001 spec-schema
 ```
 
-Creates branch `cursor/t005-cli-scaffold` (or `claude/...`) and checks it out in the worktree.
+Creates branch `cursor/t005-cli-scaffold` (or `claude/...`) from `origin/<base>` (fallback: local base) with **`--no-track`**, so the new branch does not set `origin/master` (or other base) as upstream — a plain `git push` cannot target master by accident. Use `git push -u origin HEAD` when publishing the branch.
+
+PowerShell scripts (`new-worktree.ps1`, `remove-worktree.ps1`) wrap every `git` call so stderr progress from native commands does **not** become a terminating `NativeCommandError` under Windows PowerShell 5.1 (`$ErrorActionPreference = 'Stop'`). Exit status is taken from `$LASTEXITCODE`. Works on PowerShell 7 as well.
 
 ## Remove a worktree
 
@@ -61,9 +63,15 @@ Tips:
 ## Syntax check (maintainers)
 
 ```powershell
-# PowerShell parse check
-Get-Command pwsh -ErrorAction SilentlyContinue
-pwsh -NoProfile -Command "& { \$null = [System.Management.Automation.Language.Parser]::ParseFile('scripts/new-worktree.ps1', [ref]\$null, [ref]\$errs); if (\$errs) { \$errs; exit 1 } }"
+# PowerShell parse check (pwsh or Windows PowerShell 5.1)
+$files = @('scripts/new-worktree.ps1', 'scripts/remove-worktree.ps1')
+foreach ($f in $files) {
+  $errs = $null
+  $null = [System.Management.Automation.Language.Parser]::ParseFile(
+    (Resolve-Path $f), [ref]$null, [ref]$errs)
+  if ($errs) { $errs; exit 1 }
+  Write-Host "OK parse: $f"
+}
 ```
 
 ```bash
