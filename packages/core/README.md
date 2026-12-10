@@ -16,6 +16,7 @@ Later stages (planner, generator, validator) consume `AppSpec`.
 | `appSpecInputSchema`, `featureInputSchema`, `constraintsInputSchema`, `featurePrioritySchema` | Zod schemas | Raw intake schemas (e.g. for JSON Schema export or LLM structured output). |
 | `SPEC_LIMITS`, `SLUG_PATTERN`, `FEATURE_PRIORITIES` | constants | Validation limits and enums. |
 | `AppSpec`, `AppSpecInput`, `Feature`, `FeatureInput`, `FeaturePriority`, `StackConstraints`, `SpecIssue`, `ParseSpecResult` | types | Domain types. |
+| `planApp(spec, options?)`, `AppPlan` and other planner exports | function / types | **Planner** stage (`AppSpec → AppPlan`), re-exported from `src/planner/index.ts`; see [src/planner/README.md](./src/planner/README.md). |
 
 ## `AppSpecInput` → `AppSpec`
 
