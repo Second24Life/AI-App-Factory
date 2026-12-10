@@ -1,0 +1,27 @@
+name: E2E smoke
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Nightly at 04:17 UTC — intentionally not on pull_request (must not block PR CI).
+    - cron: '17 4 * * *'
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: E2E smoke + template verification
+        run: npm run test:e2e

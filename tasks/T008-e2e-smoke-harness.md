@@ -4,8 +4,8 @@
 id: T008
 title: E2E smoke harness
 agent: cursor
-status: blocked
-assignee: null
+status: review
+assignee: cursor
 dependencies: [T005, T007]
 owns:
   - tests/e2e/**
@@ -18,11 +18,11 @@ Add a smoke test that invokes the CLI/pipeline with a fixture prompt and asserts
 
 ## Acceptance criteria
 
-- [ ] Script or test under `tests/e2e/` runnable via npm script  
-- [ ] Fixture prompt checked into repo  
-- [ ] Clear skip/fail behavior if pipeline not ready  
-- [ ] Docs in `tests/e2e/README.md`  
-- [ ] Optional workflow does not block PR CI unless owner opts in  
+- [x] Script or test under `tests/e2e/` runnable via npm script  
+- [x] Fixture prompt checked into repo  
+- [x] Clear skip/fail behavior if pipeline not ready  
+- [x] Docs in `tests/e2e/README.md`  
+- [x] Optional workflow does not block PR CI unless owner opts in  
 
 ## Out of scope
 
@@ -34,7 +34,7 @@ T005 + T007 merged enough to invoke end-to-end.
 
 ## Report
 
-- **PR:**  
-- **Summary:**  
-- **Blocked by:** T005, T007  
-- **Notes for orchestrator:**  
+- **PR:** (pending — filled after open)
+- **Summary:** Added `tests/e2e` CLI smoke (fixture prompt → `aaf` → stub generate + real validate) with skip/fail rules, template copy/substitute/install/typecheck/build checks, `npm run test:e2e`, and optional `.github/workflows/e2e.yml` (workflow_dispatch + nightly only).
+- **Blocked by:** none (stacked on T007 branch)
+- **Notes for orchestrator:** Merge **after** T007 (#9). Base branch is `cursor/t007-pipeline-orchestrator-ce30`. Root `package.json` gained `test:e2e` only (not wired into `npm run ci`).
