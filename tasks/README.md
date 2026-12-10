@@ -35,7 +35,7 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T008](./T008-e2e-smoke-harness.md) | E2E smoke harness | Cursor | T005, T007 | done |
 | [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | done |
 | [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | done |
-| [T011](./T011-template-generation.md) | Template-based generation | Cursor | T009 | in_progress |
+| [T011](./T011-template-generation.md) | Template-based generation | Cursor | T009 | done |
 | [T012](./T012-cli-output-cleanup.md) | CLI output cleanup (`--force` + fail-fast outDir) | Cursor | T007, T008 | review |
 
 \*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.

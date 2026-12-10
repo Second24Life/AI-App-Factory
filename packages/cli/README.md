@@ -3,8 +3,9 @@
 Command-line entry point (`aaf`) for AI App Factory. It accepts an app description, resolves the
 output directory, and calls `@aaf/pipeline` `runPipeline`.
 
-> **Status:** wired to the real orchestrator. Generation still uses the stub generator, so a
-> successful run exits with code **3** (`EXIT_STUB`) until a full template-backed generator lands.
+> **Status:** wired to the real orchestrator with **template-backed generation**. A successful
+> run exits with code **0**. Exit code **3** (`EXIT_STUB`) only appears when a stage fell back
+> to a stub (for example `forceStub` or an unknown `templateId`).
 
 ## Usage
 
@@ -25,6 +26,9 @@ aaf --prompt-file <path> [options]
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
 Without `--force`, packaging fails if `--out` already contains files.
 
+The CLI resolves the monorepo `templates/` directory and passes it as `generate.templateRoot`
+so generation works when invoked from the repo root or via the CLI package.
+
 ### `--force` / output ownership
 
 Every successful package write leaves an ownership marker `.aaf-output.json` in `--out`
@@ -33,7 +37,8 @@ Every successful package write leaves an ownership marker `.aaf-output.json` in 
 - `--force` atomically replaces `--out` **only** when that marker is present (so a prior aaf
   run owned the directory). Unrelated directories are refused:
   `Refusing to clear a directory not created by aaf; remove it manually or choose another --out`.
-- A directory that contains `.git` but no marker is always refused (protects sibling repos).
+- A directory that contains `.git` is always refused, even with a marker (remove `.git` or
+  choose another `--out`).
 - `--out` must not be a symbolic link; paths that resolve into the home directory via a
   symlink from outside home are refused. Filesystem root, home, cwd / repo root and their
   ancestors, and paths inside the factory `.git` are refused.
@@ -43,10 +48,10 @@ Every successful package write leaves an ownership marker `.aaf-output.json` in 
 
 | Code | Meaning |
 |------|---------|
-| `0` | Pipeline completed with a fully implemented generator |
+| `0` | Pipeline completed with template-backed generation |
 | `1` | Runtime / pipeline failure — prompt file unreadable, stage error, validation failed |
 | `2` | Usage error — missing/conflicting/unknown arguments, empty prompt |
-| `3` | Pipeline completed, but a stage is still a stub (currently: `generate`) |
+| `3` | Stub fallback (unknown `templateId`, unresolved `templates/`, or `forceStub`); see `--json` `generator` + `warnings` |
 
 ## Windows PowerShell examples
 
@@ -56,7 +61,7 @@ From the repo root, after `npm install`:
 # Help
 npx aaf --help
 
-# Positional description (expect exit 3 while generation is stubbed)
+# Positional description (expect exit 0 when templates are available)
 npx aaf "A todo list API with users and tags"
 
 # Flag + custom output dir + JSON summary
@@ -68,8 +73,8 @@ npx aaf --prompt-file .\idea.txt --json
 
 # Parse the JSON summary and check the exit code
 $result = npx aaf --prompt "A notes app" --json | ConvertFrom-Json
-$result.status       # stub
-$LASTEXITCODE        # 3
+$result.status       # ok
+$LASTEXITCODE        # 0
 
 # Without npx
 node .\packages\cli\bin\aaf.js --help
@@ -80,22 +85,23 @@ Bash equivalent: `npx aaf --prompt "A habit tracker" --out ./habit-tracker --jso
 
 ## JSON summary (`--json`)
 
-Success (including stub completion):
+Success (template generation):
 
 ```json
 {
   "ok": true,
   "version": "0.0.1",
-  "status": "stub",
-  "message": "Pipeline completed with stub stages; output was written but generation is not fully implemented.",
+  "status": "ok",
+  "message": "Pipeline completed successfully.",
   "prompt": "A habit tracker",
   "promptSource": "flag",
   "outDir": "C:\\work\\habit-tracker",
   "stages": ["intake", "plan", "generate", "validate", "package"],
-  "stubStages": ["generate"],
-  "features": [{ "id": "rest-api", "title": "REST API", "priority": "must" }],
+  "stubStages": [],
+  "features": [{ "id": "manage-todos", "title": "Manage todos", "priority": "must" }],
   "templateId": "node-api",
-  "entities": [],
+  "entities": ["Habit"],
+  "generator": "template",
   "validation": {
     "ok": true,
     "steps": [
@@ -127,7 +133,7 @@ The type is exported as `CliJsonResult`.
 ## Programmatic use
 
 ```ts
-import { runCli, defaultIo, EXIT_STUB } from '@aaf/cli';
+import { runCli, defaultIo, EXIT_OK } from '@aaf/cli';
 import { runPipeline } from '@aaf/pipeline';
 
 const exitCode = await runCli(['--prompt', 'A blog', '--json'], {

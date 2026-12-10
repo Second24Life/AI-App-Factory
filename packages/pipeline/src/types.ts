@@ -64,6 +64,10 @@ export interface PipelineResult {
   /** Intake extraction (features, template, entities) when intake succeeded. */
   extraction?: FeatureExtraction;
   validation?: ValidationReport;
+  /** `GeneratedTree.meta.generator` (`template` or `stub`) when generate ran. */
+  generator?: string;
+  /** Notices from stages (e.g. stub fallback reason). */
+  warnings?: string[];
   /** Present when `status` is `failed`. */
   error?: PipelineStageFailure;
 }

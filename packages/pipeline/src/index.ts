@@ -17,6 +17,7 @@ export {
 } from './out-dir.js';
 export type { AafOutputMarker, OutDirOptions, PathOps } from './out-dir.js';
 export { PIPELINE_STAGES } from './types.js';
+export { resolveDefaultTemplateRoot, tryResolveDefaultTemplateRoot } from '@aaf/generator';
 export {
   createFeatureExtractor,
   ENTITY_RULES,

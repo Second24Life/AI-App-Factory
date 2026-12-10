@@ -20,6 +20,7 @@ import {
   assertSafeOutDir,
   hasAafOutputMarker,
   isNonEmptyDir,
+  resolveRealPath,
   writeAafOutputMarker,
   writePackagedTree,
   type OutDirOptions,
@@ -207,16 +208,25 @@ describe('assertOutDirReady / ownership marker', () => {
     await mkdir(path.join(outDir, '.git'), { recursive: true });
     await writeFile(path.join(outDir, 'README.md'), 'repo\n', 'utf8');
 
+    await assert.rejects(() => assertOutDirReady(outDir, true, baseOpts()), /contains \.git/i);
+  });
+
+  it('refuses a directory that contains .git even when the aaf marker is present', async () => {
+    await seedSafetyLayout();
+    const outDir = path.join(tempRoot, 'marked-with-git');
+    await mkdir(path.join(outDir, '.git'), { recursive: true });
+    await writeAafOutputMarker(outDir, baseOpts());
     await assert.rejects(
       () => assertOutDirReady(outDir, true, baseOpts()),
-      /\.git and was not created by aaf/i,
+      /contains \.git.*Remove \.git or choose another --out/i,
     );
   });
 
-  it('allows overwrite when the aaf marker is present (even with .git)', async () => {
+  it('allows overwrite when the aaf marker is present and there is no .git', async () => {
     await seedSafetyLayout();
     const outDir = path.join(tempRoot, 'marked-ok');
-    await mkdir(path.join(outDir, '.git'), { recursive: true });
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, 'old.txt'), 'x\n', 'utf8');
     await writeAafOutputMarker(outDir, baseOpts());
     await assertOutDirReady(outDir, true, baseOpts());
   });
@@ -320,5 +330,71 @@ describe('writePackagedTree', () => {
       /not created by aaf/i,
     );
     assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
+  });
+
+  it('warns instead of failing when deleting the old dir after a successful swap fails', async () => {
+    await seedSafetyLayout();
+    const outDir = path.join(tempRoot, 'warn-old-rm');
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, 'old.txt'), 'old\n', 'utf8');
+    await writeAafOutputMarker(outDir, baseOpts());
+
+    const warnings: string[] = [];
+    await writePackagedTree(tinyTree, outDir, true, {
+      ...baseOpts(),
+      rm: async (target, opts) => {
+        if (String(target).includes('.aaf-old-')) {
+          throw new Error('simulated old-dir cleanup failure');
+        }
+        await import('node:fs/promises').then((fs) => fs.rm(target, opts));
+      },
+      warn: (message) => {
+        warnings.push(message);
+      },
+    });
+
+    assert.equal(await readFile(path.join(outDir, 'hello.txt'), 'utf8'), 'hello\n');
+    assert.equal(await hasAafOutputMarker(outDir, baseOpts()), true);
+    assert.ok(warnings.some((w) => /failed to remove previous output directory/i.test(w)));
+  });
+});
+
+describe('resolveRealPath', () => {
+  it('treats ENOTDIR like ENOENT so paths under a file component still resolve', async () => {
+    await seedSafetyLayout();
+    const filePath = path.join(tempRoot, 'not-a-dir');
+    await writeFile(filePath, 'gitdir: ../somewhere\n', 'utf8');
+    const nested = path.join(filePath, 'objects', 'pack');
+
+    const calls: string[] = [];
+    const real = await resolveRealPath(nested, async (candidate) => {
+      calls.push(candidate);
+      if (candidate === nested || candidate.endsWith(`${path.sep}objects`)) {
+        const err = new Error('not a directory') as NodeJS.ErrnoException;
+        err.code = 'ENOTDIR';
+        throw err;
+      }
+      return realpath(candidate);
+    });
+
+    assert.equal(real, path.join(await realpath(filePath), 'objects', 'pack'));
+    assert.ok(calls.some((c) => c === nested || c.endsWith(`${path.sep}objects`)));
+  });
+
+  it('lets assertSafeOutDir refuse factory/.git/x without a raw ENOTDIR', async () => {
+    const { repo } = await seedSafetyLayout();
+    // Simulate a worktree-style `.git` *file* so nested paths yield ENOTDIR.
+    await rm(path.join(repo, '.git'), { recursive: true, force: true });
+    await writeFile(path.join(repo, '.git'), 'gitdir: /tmp/fake\n', 'utf8');
+
+    await assert.rejects(
+      () => assertSafeOutDir(path.join(repo, '.git', 'x'), baseOpts({ repoRoot: repo })),
+      (error: unknown) => {
+        assert.ok(error instanceof PipelineStageError);
+        assert.match(error.message, /inside the factory repository \.git/i);
+        assert.doesNotMatch(error.message, /ENOTDIR/);
+        return true;
+      },
+    );
   });
 });

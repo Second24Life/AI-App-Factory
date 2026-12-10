@@ -20,13 +20,14 @@ Options:
 
 Notes:
   --force only replaces directories that contain .aaf-output.json from a prior aaf run.
-  Unmarked dirs, dirs with .git but no marker, symlinks, and dangerous paths are refused.
+  Unmarked dirs, dirs that contain .git, symlinks, and dangerous paths are refused.
 
 Exit codes:
-  0  pipeline completed with a fully implemented generator
+  0  pipeline completed with template-backed generation
   1  runtime / pipeline failure (prompt unreadable, stage error, validation failed)
   2  usage error (bad or missing arguments)
-  3  pipeline completed, but a stage is still a stub (currently: generate)
+  3  stub fallback (unknown templateId, templates/ unresolved, or forceStub);
+     see --json fields "generator" and "warnings" for the reason
 
 Examples:
   ${CLI_NAME} "A todo list API with users and tags"

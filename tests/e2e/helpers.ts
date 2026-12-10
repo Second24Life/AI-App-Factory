@@ -40,6 +40,8 @@ export type CliJsonSuccess = {
   features?: Array<{ id: string; title: string; priority?: string }>;
   templateId?: string;
   entities?: string[];
+  generator?: string;
+  warnings?: string[];
   validation?: CliValidationSummary;
 };
 

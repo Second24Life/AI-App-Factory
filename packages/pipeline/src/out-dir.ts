@@ -68,18 +68,20 @@ export interface OutDirOptions {
   ) => Promise<void>;
   /** Random id for sibling temp/old directories. */
   randomId?: () => string;
-  /** Version written into the ownership marker (default: package version). */
+  /** Version written into the ownership marker (default: this package's package.json). */
   version?: string;
   /** Optional hook after the temp tree is written (tests). */
   afterTempWrite?: (tmpDir: string) => Promise<void>;
+  /** Warning sink when post-swap cleanup of the old dir fails (default: `console.warn`). */
+  warn?: (message: string) => void;
 }
 
-const DEFAULT_VERSION = '0.0.1';
+let cachedPackageVersion: string | undefined;
 
 /**
  * Fail-fast gate for `outDir` before expensive pipeline stages.
  * Missing / empty dirs are fine; non-empty dirs require `overwrite` **and**
- * an aaf ownership marker (`.git` without a marker is always refused).
+ * an aaf ownership marker. Directories that contain `.git` are always refused.
  */
 export async function assertOutDirReady(
   outDir: string,
@@ -174,7 +176,14 @@ export async function writePackagedTree(
       throw error;
     }
 
-    await rm(oldDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    try {
+      await rm(oldDir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+    } catch (cleanupError) {
+      const warn = options.warn ?? console.warn;
+      warn(
+        `aaf: failed to remove previous output directory ${oldDir}: ${errorMessage(cleanupError)}`,
+      );
+    }
   } catch (error) {
     await rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
     if (error instanceof PipelineStageError) throw error;
@@ -224,7 +233,7 @@ export async function writeAafOutputMarker(
   const p = pathOps(options);
   const marker: AafOutputMarker = {
     generator: AAF_OUTPUT_GENERATOR,
-    version: options.version ?? DEFAULT_VERSION,
+    version: options.version ?? (await readPackageVersion()),
     createdAt: new Date().toISOString(),
   };
   await writeFile(
@@ -232,6 +241,19 @@ export async function writeAafOutputMarker(
     `${JSON.stringify(marker, null, 2)}\n`,
   );
   return marker;
+}
+
+async function readPackageVersion(): Promise<string> {
+  if (cachedPackageVersion !== undefined) return cachedPackageVersion;
+  try {
+    const pkgPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    const raw = await readFile(pkgPath, 'utf8');
+    const pkg = JSON.parse(raw) as { version?: unknown };
+    cachedPackageVersion = typeof pkg.version === 'string' ? pkg.version : '0.0.0';
+  } catch {
+    cachedPackageVersion = '0.0.0';
+  }
+  return cachedPackageVersion;
 }
 
 /**
@@ -375,10 +397,10 @@ function assertClearAllowed(
   resolved: string,
   state: Extract<OutDirState, { kind: 'directory' }>,
 ): void {
-  if (state.hasGit && !state.hasMarker) {
+  if (state.hasGit) {
     throw new PipelineStageError(
       'package',
-      `Refusing to clear a directory that contains .git and was not created by aaf (${resolved}). Remove it manually or choose another --out.`,
+      `Refusing to clear a directory that contains .git (${resolved}). Remove .git or choose another --out.`,
     );
   }
   if (!state.hasMarker) {
@@ -450,7 +472,8 @@ export async function resolveRealPath(
       return p.resolve(real, ...missing.reverse());
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
-      if (code !== 'ENOENT') throw error;
+      // ENOTDIR: an intermediate component is a file (e.g. worktree `.git` file + `/x`).
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
       const parent = p.dirname(probe);
       if (samePath(parent, probe, platform)) {
         return resolved;

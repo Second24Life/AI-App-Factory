@@ -26,7 +26,7 @@ Make `--force` / `overwrite` leave `outDir` containing **exactly** the newly gen
 ## Acceptance criteria
 
 - [x] With `overwrite` / CLI `--force`, stale files already present in `outDir` are removed; result matches the new generated tree
-- [x] Ownership marker `.aaf-output.json`; `--force` clears only marked dirs; `.git` without marker refused
+- [x] Ownership marker `.aaf-output.json`; `--force` clears only marked dirs; `.git` always refused (even with marker)
 - [x] Refuse dangerous paths via realpath: filesystem/UNC root, home + ancestors, cwd, factory repo root + ancestors, factory `.git`; symlink-into-home refused; `--out` symlink refused
 - [x] Atomic replace (temp → rename out aside → rename temp in → delete old) with rollback on failure
 - [x] Without `--force`, existing non-empty `outDir` → clear error as today (`Output directory is not empty`)
@@ -44,6 +44,6 @@ Template-based generation (T011); changing CLI flag names; writing outside `pack
 ## Report
 
 - **PR:** https://github.com/Second24Life/AI-App-Factory/pull/14
-- **Summary:** Ownership marker `.aaf-output.json`; `--force` only clears marked dirs; realpath safety (home/repo/.git/symlinks/win32); atomic replace with rollback; fail-fast outDir gate.
-- **Blocked by:** none (will merge `master` after T011/#15 lands — not yet)
-- **Notes for orchestrator:** Review deletion-safety fixes pushed on same branch. `npm ci && npm run ci && npm run test:e2e` green locally.
+- **Summary:** Merged master (T011); kept template generation + outDir safety. Nits: refuse `.git` even with marker; ENOTDIR in resolveRealPath; marker version from package.json; warn on old-dir cleanup failure.
+- **Blocked by:** none
+- **Notes for orchestrator:** `npm ci && npm run ci && npm run test:e2e` green locally after merge.
