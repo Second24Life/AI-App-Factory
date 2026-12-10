@@ -17,10 +17,13 @@ export function applyViteReactCodegen(
 
   for (const entity of contract.crudEntities) {
     files[`src/models/${entity.plural}.ts`] = renderModel(entity);
-    files[`src/mock/${entity.plural}-store.ts`] = renderMockStore(entity);
+    files[`src/mock/${entity.plural}-store.ts`] = renderMockStore(entity, contract);
     files[`src/data/${entity.plural}.ts`] = renderDataModule(entity, contract);
     files[`src/pages/${entity.name}ListPage.tsx`] = renderListPage(entity);
-    files[`src/pages/${entity.name}FormPage.tsx`] = renderFormPage(entity);
+    files[`src/pages/${entity.name}FormPage.tsx`] = renderFormPage(entity, contract);
+    if (entity.children.length > 0) {
+      files[`src/pages/${entity.name}DetailPage.tsx`] = renderDetailPage(entity, contract);
+    }
   }
 
   if (contract.hasAuth) {
@@ -63,19 +66,26 @@ function renderModel(entity: CodegenEntity): string {
   ].join('\n');
 }
 
-function renderMockStore(entity: CodegenEntity): string {
+function renderMockStore(entity: CodegenEntity, contract: CodegenContract): string {
   const createFields = writableFields(entity.fields);
   const hasUpdatedAt = entity.fields.some((f) => f.name === 'updatedAt');
   const hasCreatedAt = entity.fields.some((f) => f.name === 'createdAt');
+  const seed = renderMockSeed(entity, contract);
 
   return [
     `import type { ${entity.name}, ${entity.name}Input } from '../models/${entity.plural}';`,
     '',
-    `let items: ${entity.name}[] = [];`,
-    `let seq = 1;`,
+    `let items: ${entity.name}[] = ${seed};`,
+    `let seq = ${seed === '[]' ? '1' : '3'};`,
     '',
     `export function list${entity.name}(): ${entity.name}[] {`,
     `  return items.map((item) => ({ ...item }));`,
+    `}`,
+    '',
+    `export function list${entity.name}By(field: string, value: string): ${entity.name}[] {`,
+    `  return items`,
+    `    .filter((item) => String((item as unknown as Record<string, unknown>)[field]) === value)`,
+    `    .map((item) => ({ ...item }));`,
     `}`,
     '',
     `export function get${entity.name}(id: string): ${entity.name} | undefined {`,
@@ -115,6 +125,54 @@ function renderMockStore(entity: CodegenEntity): string {
     `}`,
     '',
   ].join('\n');
+}
+
+/** Seed a couple of related records so mock mode is not empty. */
+function renderMockSeed(entity: CodegenEntity, _contract: CodegenContract): string {
+  const now = '2020-01-01T00:00:00.000Z';
+  const crudFk = entity.fields.find((field) => field.relation && !field.relation.targetIsAuthUser);
+  const shouldSeed = Boolean(crudFk) || entity.children.length > 0;
+  if (!shouldSeed) return '[]';
+
+  const contentField =
+    entity.fields.find((field) => field.name === 'body') ??
+    entity.fields.find((field) => field.name === 'title') ??
+    entity.fields.find((field) => field.type === 'string' || field.type === 'text');
+  if (!contentField) return '[]';
+
+  function row(id: string, content: string, parentId?: string): string {
+    const parts = [`id: '${id}'`, `${contentField!.name}: '${content}'`];
+    for (const field of entity.fields) {
+      if (field.name === 'id' || field.name === contentField!.name) continue;
+      if (field.name === 'createdAt' || field.name === 'updatedAt') {
+        parts.push(`${field.name}: '${now}'`);
+        continue;
+      }
+      if (field.relation && !field.relation.targetIsAuthUser && parentId) {
+        parts.push(`${field.name}: '${parentId}'`);
+        continue;
+      }
+      if (field.relation?.targetIsAuthUser) {
+        parts.push(`${field.name}: '1'`);
+        continue;
+      }
+      if (field.required && (field.type === 'string' || field.type === 'text')) {
+        parts.push(`${field.name}: ''`);
+      }
+    }
+    return `{ ${parts.join(', ')} }`;
+  }
+
+  if (crudFk) {
+    return `[
+  ${row('1', `Sample ${entity.label} on parent 1`, '1')},
+  ${row('2', `Sample ${entity.label} on parent 2`, '2')},
+]`;
+  }
+  return `[
+  ${row('1', `Sample ${entity.label} 1`)},
+  ${row('2', `Sample ${entity.label} 2`)},
+]`;
 }
 
 function renderDataModule(entity: CodegenEntity, contract: CodegenContract): string {
@@ -310,7 +368,7 @@ function renderListPage(entity: CodegenEntity): string {
   ].join('\n');
 }
 
-function renderFormPage(entity: CodegenEntity): string {
+function renderFormPage(entity: CodegenEntity, contract: CodegenContract): string {
   const fields = writableFields(entity.fields);
   const formFields =
     fields.length > 0
@@ -321,11 +379,39 @@ function renderFormPage(entity: CodegenEntity): string {
     .map((f) => `        ${f.name}: existing.${f.name}${f.required ? '' : ' ?? undefined'},`)
     .join('\n');
 
-  const inputs = formFields.map((f) => renderFormInput(f)).join('\n');
+  const parentImports: string[] = [];
+  for (const f of formFields) {
+    if (!f.relation || f.relation.targetIsAuthUser) continue;
+    const parent = contract.crudEntities.find((item) => item.name === f.relation!.target);
+    if (!parent) continue;
+    parentImports.push(
+      `import { list${parent.name} } from '../data/${parent.plural}';`,
+      `import type { ${parent.name} } from '../models/${parent.plural}';`,
+    );
+  }
+
+  const parentState: string[] = [];
+  const parentLoad: string[] = [];
+  for (const f of formFields) {
+    if (!f.relation || f.relation.targetIsAuthUser) continue;
+    const parent = contract.crudEntities.find((item) => item.name === f.relation!.target);
+    if (!parent) continue;
+    parentState.push(
+      `  const [${parent.pluralVar}, set${parent.name}Options] = useState<${parent.name}[]>([]);`,
+    );
+    parentLoad.push(
+      `    void list${parent.name}()`,
+      `      .then((rows) => set${parent.name}Options(rows))`,
+      `      .catch(() => set${parent.name}Options([]));`,
+    );
+  }
+
+  const inputs = formFields.map((f) => renderFormInput(f, contract)).join('\n');
 
   return [
     `import { useEffect, useState, type FormEvent } from 'react';`,
     '',
+    ...parentImports,
     `import {`,
     `  create${entity.name},`,
     `  get${entity.name},`,
@@ -337,6 +423,7 @@ function renderFormPage(entity: CodegenEntity): string {
     `  id: string | null;`,
     `  onDone: () => void;`,
     `  onCancel: () => void;`,
+    `  initialValues?: Partial<${entity.name}Input>;`,
     `}`,
     '',
     `function blank${entity.name}Input(): ${entity.name}Input {`,
@@ -345,14 +432,19 @@ function renderFormPage(entity: CodegenEntity): string {
     `  };`,
     `}`,
     '',
-    `export function ${entity.name}FormPage({ id, onDone, onCancel }: ${entity.name}FormPageProps) {`,
-    `  const [form, setForm] = useState<${entity.name}Input>(() => blank${entity.name}Input());`,
+    `export function ${entity.name}FormPage({ id, onDone, onCancel, initialValues }: ${entity.name}FormPageProps) {`,
+    `  const [form, setForm] = useState<${entity.name}Input>(() => ({ ...blank${entity.name}Input(), ...initialValues }));`,
     `  const [error, setError] = useState<string | null>(null);`,
     `  const [ready, setReady] = useState(id === null);`,
+    ...parentState,
+    '',
+    `  useEffect(() => {`,
+    ...parentLoad,
+    `  }, []);`,
     '',
     `  useEffect(() => {`,
     `    if (id === null) {`,
-    `      setForm(blank${entity.name}Input());`,
+    `      setForm({ ...blank${entity.name}Input(), ...initialValues });`,
     `      setReady(true);`,
     `      return;`,
     `    }`,
@@ -428,6 +520,114 @@ function renderFormPage(entity: CodegenEntity): string {
   ].join('\n');
 }
 
+function renderDetailPage(entity: CodegenEntity, contract: CodegenContract): string {
+  const titleField =
+    entity.fields.find((f) => f.name === 'title') ??
+    entity.fields.find((f) => f.type === 'string' || f.type === 'text') ??
+    entity.fields[0]!;
+  const child = entity.children[0]!;
+  const childEntity = contract.crudEntities.find((item) => item.name === child.name)!;
+  const childTitle =
+    childEntity.fields.find((f) => f.name === 'body' || f.name === 'title') ??
+    childEntity.fields.find((f) => f.type === 'string' || f.type === 'text') ??
+    childEntity.fields[0]!;
+
+  return [
+    `import { useEffect, useState } from 'react';`,
+    '',
+    `import { get${entity.name} } from '../data/${entity.plural}';`,
+    `import { list${child.name} } from '../data/${child.plural}';`,
+    `import type { ${entity.name} } from '../models/${entity.plural}';`,
+    `import type { ${child.name}, ${child.name}Input } from '../models/${child.plural}';`,
+    `import { ${child.name}FormPage } from './${child.name}FormPage';`,
+    '',
+    `export interface ${entity.name}DetailPageProps {`,
+    `  id: string;`,
+    `  onBack: () => void;`,
+    `  onEdit: () => void;`,
+    `}`,
+    '',
+    `export function ${entity.name}DetailPage({ id, onBack, onEdit }: ${entity.name}DetailPageProps) {`,
+    `  const [item, setItem] = useState<${entity.name} | null>(null);`,
+    `  const [children, setChildren] = useState<${child.name}[]>([]);`,
+    `  const [error, setError] = useState<string | null>(null);`,
+    `  const [adding, setAdding] = useState(false);`,
+    '',
+    `  async function refresh(): Promise<void> {`,
+    `    try {`,
+    `      const row = await get${entity.name}(id);`,
+    `      if (!row) {`,
+    `        setError('Not found');`,
+    `        return;`,
+    `      }`,
+    `      setItem(row);`,
+    `      const all = await list${child.name}();`,
+    `      setChildren(all.filter((childRow) => String(childRow.${child.foreignKey}) === id));`,
+    `      setError(null);`,
+    `    } catch (err) {`,
+    `      setError(err instanceof Error ? err.message : 'Failed to load');`,
+    `    }`,
+    `  }`,
+    '',
+    `  useEffect(() => {`,
+    `    void refresh();`,
+    `  }, [id]);`,
+    '',
+    `  if (adding) {`,
+    `    return (`,
+    `      <${child.name}FormPage`,
+    `        id={null}`,
+    `        initialValues={{ ${child.foreignKey}: id } as Partial<${child.name}Input>}`,
+    `        onDone={() => {`,
+    `          setAdding(false);`,
+    `          void refresh();`,
+    `        }}`,
+    `        onCancel={() => setAdding(false)}`,
+    `      />`,
+    `    );`,
+    `  }`,
+    '',
+    `  return (`,
+    `    <section className="stack">`,
+    `      <div className="row">`,
+    `        <button type="button" onClick={onBack}>`,
+    `          Back`,
+    `        </button>`,
+    `        <button type="button" onClick={onEdit}>`,
+    `          Edit`,
+    `        </button>`,
+    `      </div>`,
+    `      {error !== null ? <p className="error">{error}</p> : null}`,
+    `      {item ? (`,
+    `        <>`,
+    `          <h2>{String(item.${titleField.name})}</h2>`,
+    `          <p className="muted">id: {item.id}</p>`,
+    `        </>`,
+    `      ) : (`,
+    `        <p className="muted">Loading…</p>`,
+    `      )}`,
+    `      <header className="row">`,
+    `        <h3>{${escapeTsString(child.pluralLabel)}}</h3>`,
+    `        <button type="button" onClick={() => setAdding(true)}>`,
+    `          Add {${escapeTsString(child.label)}}`,
+    `        </button>`,
+    `      </header>`,
+    `      {children.length === 0 ? (`,
+    `        <p className="muted">No {${escapeTsString(child.pluralLabel)}} yet.</p>`,
+    `      ) : (`,
+    `        <ul className="list">`,
+    `          {children.map((childRow) => (`,
+    `            <li key={childRow.id}>{String(childRow.${childTitle.name})}</li>`,
+    `          ))}`,
+    `        </ul>`,
+    `      )}`,
+    `    </section>`,
+    `  );`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
 function defaultInputValue(field: CodegenField): string {
   switch (tsTypeFor(field.type)) {
     case 'number':
@@ -439,7 +639,46 @@ function defaultInputValue(field: CodegenField): string {
   }
 }
 
-function renderFormInput(field: CodegenField): string {
+function renderFormInput(field: CodegenField, contract: CodegenContract): string {
+  if (field.relation && !field.relation.targetIsAuthUser) {
+    const parent = contract.crudEntities.find((item) => item.name === field.relation!.target);
+    if (parent) {
+      const labelField =
+        parent.fields.find((f) => f.name === 'title') ??
+        parent.fields.find((f) => f.type === 'string' || f.type === 'text') ??
+        parent.fields[0]!;
+      return [
+        `        <label>`,
+        `          {${escapeTsString(field.label)}}`,
+        `          <select`,
+        `            value={String(form.${field.name} ?? '')}`,
+        `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
+        `            required={${field.required}}`,
+        `          >`,
+        `            <option value="">Select {${escapeTsString(parent.label)}}…</option>`,
+        `            {${parent.pluralVar}.map((row) => (`,
+        `              <option key={row.id} value={row.id}>`,
+        `                {String(row.${labelField.name})}`,
+        `              </option>`,
+        `            ))}`,
+        `          </select>`,
+        `        </label>`,
+      ].join('\n');
+    }
+  }
+  if (field.relation?.targetIsAuthUser) {
+    return [
+      `        <label>`,
+      `          {${escapeTsString(field.label)}} (user id)`,
+      `          <input`,
+      `            type="text"`,
+      `            value={String(form.${field.name} ?? '')}`,
+      `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
+      `            required={${field.required}}`,
+      `          />`,
+      `        </label>`,
+    ].join('\n');
+  }
   if (field.type === 'boolean') {
     return [
       `        <label className="row">`,
@@ -808,6 +1047,9 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
   for (const entity of contract.crudEntities) {
     imports.push(`import { ${entity.name}FormPage } from './pages/${entity.name}FormPage';`);
     imports.push(`import { ${entity.name}ListPage } from './pages/${entity.name}ListPage';`);
+    if (entity.children.length > 0) {
+      imports.push(`import { ${entity.name}DetailPage } from './pages/${entity.name}DetailPage';`);
+    }
   }
 
   const viewUnion = [
@@ -817,6 +1059,7 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
       `'${e.plural}'`,
       `'${e.plural}-create'`,
       `'${e.plural}-edit'`,
+      ...(e.children.length > 0 ? [`'${e.plural}-detail'`] : []),
     ]),
   ].join(' | ');
 
@@ -828,8 +1071,9 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
     .join('\n');
 
   const viewBodies = contract.crudEntities
-    .map((e) =>
-      [
+    .map((e) => {
+      const openToDetail = e.children.length > 0;
+      return [
         `      {view === '${e.plural}' ? (`,
         `        <${e.name}ListPage`,
         `          onCreate={() => {`,
@@ -838,19 +1082,34 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
         `          }}`,
         `          onEdit={(id) => {`,
         `            setEditId(id);`,
-        `            setView('${e.plural}-edit');`,
+        `            setView('${openToDetail ? `${e.plural}-detail` : `${e.plural}-edit`}');`,
         `          }}`,
         `        />`,
         `      ) : null}`,
+        ...(openToDetail
+          ? [
+              `      {view === '${e.plural}-detail' && editId !== null ? (`,
+              `        <${e.name}DetailPage`,
+              `          id={editId}`,
+              `          onBack={() => setView('${e.plural}')}`,
+              `          onEdit={() => setView('${e.plural}-edit')}`,
+              `        />`,
+              `      ) : null}`,
+            ]
+          : []),
         `      {view === '${e.plural}-create' || view === '${e.plural}-edit' ? (`,
         `        <${e.name}FormPage`,
         `          id={view === '${e.plural}-edit' ? editId : null}`,
-        `          onDone={() => setView('${e.plural}')}`,
+        `          onDone={() =>`,
+        openToDetail
+          ? `            setView(view === '${e.plural}-edit' ? '${e.plural}-detail' : '${e.plural}')`
+          : `            setView('${e.plural}')`,
+        `          }`,
         `          onCancel={() => setView('${e.plural}')}`,
         `        />`,
         `      ) : null}`,
-      ].join('\n'),
-    )
+      ].join('\n');
+    })
     .join('\n');
 
   const authBlock = contract.hasAuth
@@ -1016,6 +1275,7 @@ function renderCss(): string {
     '',
     `input,`,
     `textarea,`,
+    `select,`,
     `button {`,
     `  font: inherit;`,
     `}`,

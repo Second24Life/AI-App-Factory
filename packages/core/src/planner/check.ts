@@ -31,6 +31,52 @@ export function checkPlan(plan: AppPlan): PlanIssue[] {
     });
     if (!entity.fields.some((field) => field.type === 'id'))
       issue(`entities[${i}].fields`, `entity "${entity.name}" has no id field`);
+
+    const relationFields = new Set<string>();
+    (entity.relations ?? []).forEach((relation, j) => {
+      if (relation.kind !== 'belongs-to') {
+        issue(
+          `entities[${i}].relations[${j}].kind`,
+          `unsupported relation kind "${relation.kind}"`,
+        );
+      }
+      if (relation.target === entity.name) {
+        issue(
+          `entities[${i}].relations[${j}].target`,
+          `entity "${entity.name}" cannot belong to itself`,
+        );
+      }
+      if (relationFields.has(relation.field)) {
+        issue(
+          `entities[${i}].relations[${j}].field`,
+          `duplicate relation field "${relation.field}"`,
+        );
+      }
+      relationFields.add(relation.field);
+      if (!fieldNames.has(relation.field)) {
+        issue(
+          `entities[${i}].relations[${j}].field`,
+          `relation field "${relation.field}" is missing from fields`,
+        );
+      }
+      if (relation.onDelete !== 'cascade' && relation.onDelete !== 'restrict') {
+        issue(
+          `entities[${i}].relations[${j}].onDelete`,
+          `onDelete must be "cascade" or "restrict"`,
+        );
+      }
+    });
+  });
+
+  plan.entities.forEach((entity, i) => {
+    (entity.relations ?? []).forEach((relation, j) => {
+      if (!entityNames.has(relation.target)) {
+        issue(
+          `entities[${i}].relations[${j}].target`,
+          `unknown relation target "${relation.target}"`,
+        );
+      }
+    });
   });
 
   plan.modules.forEach((module, i) =>

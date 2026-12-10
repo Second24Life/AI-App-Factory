@@ -274,6 +274,43 @@ describe('node-api codegen', () => {
   });
 });
 
+describe('relations codegen (T017)', () => {
+  it('node-api emits FK, nested routes, cascade, and FK tests for Post+Comment', async () => {
+    const plan = await planFrom(['Manage posts', 'Manage comments'], { api: true, ui: false });
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment?.fields.some((field) => field.name === 'postId'));
+
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    assert.match(tree.files['src/models/comments.ts'] ?? '', /postId:/);
+    assert.match(tree.files['src/routes/posts.ts'] ?? '', /\/comments\$/);
+    assert.match(tree.files['src/routes/posts.ts'] ?? '', /deleteCommentBy/);
+    assert.match(tree.files['src/routes/comments.ts'] ?? '', /getPost/);
+    assert.match(tree.files['src/routes/comments.ts'] ?? '', /Post not found/);
+    assert.match(tree.files['README.md'] ?? '', /404/);
+    assert.match(tree.files['README.md'] ?? '', /cascade/i);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /nested \/api\/posts/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /unknownParent/);
+  });
+
+  it('vite-react emits parent select, detail page, and seeded mock stores', async () => {
+    const plan = await planFrom(['Manage posts', 'Manage comments'], { api: true, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    assert.match(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /<select/);
+    assert.match(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /listPost/);
+    assert.ok(tree.files['src/pages/PostDetailPage.tsx']);
+    assert.match(tree.files['src/pages/PostDetailPage.tsx'] ?? '', /Add/);
+    assert.match(tree.files['src/mock/posts-store.ts'] ?? '', /Sample Post/);
+    assert.match(tree.files['src/mock/comments-store.ts'] ?? '', /postId: '1'/);
+    assert.match(tree.files['src/App.tsx'] ?? '', /PostDetailPage/);
+  });
+});
+
 describe('vite-react codegen', () => {
   it('vite-only with entities (api:true in plan) still defaults to mock — no remote client', async () => {
     const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {

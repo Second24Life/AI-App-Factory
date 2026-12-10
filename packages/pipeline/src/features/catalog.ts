@@ -18,7 +18,18 @@
  * **RU case hints** (`ruCase` on patterns) drive coordinated-list negation after
  * «без» / «нет»: after a comma, only **genitive** forms stay in the negated
  * span; **nominative** ends the scope (see `matchesUnnegated`).
+ *
+ * **Relations** — see `CATALOG_RELATIONS` (re-export of core `DEFAULT_ENTITY_RELATIONS`).
+ * Obvious belongs-to pairs (Comment→Post, ownership→User when auth) are inferred
+ * from that map when both ends survived negation; never ad-hoc ifs in extractors.
  */
+
+import {
+  DEFAULT_ENTITY_RELATIONS,
+  inferEntityRelations,
+  type DefaultEntityRelation,
+  type InferredRelation,
+} from '@aaf/core';
 
 /** Starter templates under `templates/` that intake may choose. */
 export const TEMPLATE_IDS = ['node-api', 'vite-react'] as const;
@@ -282,8 +293,7 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     name: 'Comment',
     featureId: 'manage-comments',
     featureTitle: 'Manage comments',
-    // Standalone entity: PlanFieldType has no relation/reference, so no postId
-    // is wired even when Post is also present (T014).
+    // Relations: Comment→Post (or Task/Note/Todo) via CATALOG_RELATIONS when both present.
     patterns: [
       /\bcomments?\b/i,
       // EN verb forms — do not use \bcomment\w* (would match "commentary").
@@ -313,3 +323,24 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     patterns: [/\bbooks?\b/i, /книг/i],
   },
 ];
+
+/**
+ * Intake-facing name for the default belongs-to map (owned here as the catalog
+ * surface; implementation lives in `@aaf/core` so the planner applies the same
+ * pairs). Prefer extending this map over adding one-off relation branches.
+ */
+export const CATALOG_RELATIONS: readonly DefaultEntityRelation[] = DEFAULT_ENTITY_RELATIONS;
+
+export type { DefaultEntityRelation, InferredRelation };
+
+/**
+ * Infer relations for entities that survived intake (negated nouns never appear).
+ * `hasAuth` should be true when the auth capability matched.
+ */
+export function inferCatalogRelations(
+  entityNames: readonly string[],
+  hasAuth: boolean,
+): InferredRelation[] {
+  const names = hasAuth && !entityNames.includes('User') ? [...entityNames, 'User'] : entityNames;
+  return inferEntityRelations(names, { hasAuth, defs: CATALOG_RELATIONS });
+}

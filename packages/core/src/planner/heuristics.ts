@@ -1,5 +1,6 @@
 import type { AppSpec, Feature } from '../spec/types.js';
 import { pascalCase, pluralize, singularize } from './naming.js';
+import { attachEntityRelations } from './relations.js';
 import {
   APP_PLAN_VERSION,
   type AppPlan,
@@ -91,9 +92,11 @@ export function buildHeuristicPlan(spec: AppSpec): AppPlan {
     mergeInto(modules, moduleIds, entity.plural, feature.title, 'crud', feature, entity.name);
   }
 
-  const entityList = [...entities.values()];
+  const hasAuth = modules.some((module) => module.kind === 'auth');
+  const entityList = attachEntityRelations([...entities.values()], { hasAuth });
+  const entityMap = new Map(entityList.map((entity) => [entity.name, entity]));
   const stack = resolveStack(spec);
-  const routes = modules.flatMap((module) => routesFor(module, entities, spec));
+  const routes = modules.flatMap((module) => routesFor(module, entityMap, spec));
   return {
     version: APP_PLAN_VERSION,
     source: 'heuristic',
@@ -244,6 +247,18 @@ function routesFor(
       routes.push(api('GET', `${base}/:id`, `Get a ${entity.name}`, entity.name));
       routes.push(api('PATCH', `${base}/:id`, `Update a ${entity.name}`, entity.name));
       routes.push(api('DELETE', `${base}/:id`, `Delete a ${entity.name}`, entity.name));
+      // Nested child collection routes when this entity is a CRUD parent of belongs-to children.
+      for (const child of entities.values()) {
+        for (const relation of child.relations ?? []) {
+          if (relation.target !== entity.name) continue;
+          const param = `${entity.name.charAt(0).toLowerCase()}${entity.name.slice(1)}Id`;
+          const nested = `${base}/:${param}/${child.plural}`;
+          routes.push(api('GET', nested, `List ${child.plural} for a ${entity.name}`, child.name));
+          routes.push(
+            api('POST', nested, `Create a ${child.name} under a ${entity.name}`, child.name),
+          );
+        }
+      }
     }
     if (spec.ui) {
       routes.push(page(`/${entity.plural}`, `${entity.name} list page`, entity.name));

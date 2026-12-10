@@ -39,6 +39,10 @@ export function sampleValueLiteral(
   field: CodegenField,
   variant: 'create' | 'patch' = 'create',
 ): string {
+  if (field.relation !== undefined) {
+    // FK samples assume the parent was created first with id `"1"`.
+    return `'1'`;
+  }
   switch (field.type) {
     case 'number':
       return variant === 'patch' ? '2' : '1';

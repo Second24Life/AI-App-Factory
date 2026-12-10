@@ -200,6 +200,51 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.match(data, /return false;/);
   });
 
+  it('codegen: blog posts+comments API with relations (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-relations-api');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'блог: посты и комментарии', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'posts.ts'));
+    await access(path.join(outDir, 'src', 'models', 'comments.ts'));
+    await access(path.join(outDir, 'src', 'routes', 'posts.ts'));
+
+    const commentsModel = await readFile(path.join(outDir, 'src', 'models', 'comments.ts'), 'utf8');
+    assert.match(commentsModel, /postId/);
+    const postsRoutes = await readFile(path.join(outDir, 'src', 'routes', 'posts.ts'), 'utf8');
+    assert.match(postsRoutes, /comments/);
+    assert.match(postsRoutes, /deleteCommentBy/);
+    const serverTest = await readFile(path.join(outDir, 'src', 'server.test.ts'), 'utf8');
+    assert.match(serverTest, /nested/);
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /cascade/i);
+
+    // Generated app's own tests (FK + nested + cascade) must pass.
+    await execFileAsync('npm', ['test'], {
+      cwd: outDir,
+      timeout: 120_000,
+      env: { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false' },
+    });
+  });
+
   it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
