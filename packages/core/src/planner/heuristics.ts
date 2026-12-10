@@ -34,6 +34,12 @@ const AUTH_WORDS = new Set([
   'account',
   'accounts',
 ]);
+/**
+ * Capability feature ids that must never become CRUD entities / modules.
+ * Keep in sync with pipeline catalog `spec-feature` ids that are not domain nouns
+ * (`file-upload`, `search`). Auth is handled separately via `isAuthFeature`.
+ */
+export const NEVER_ENTITY_FEATURE_IDS = new Set(['file-upload', 'search']);
 const LEADING_VERBS = new Set([
   'manage',
   'create',
@@ -123,6 +129,7 @@ function isAuthFeature(feature: Feature): boolean {
 
 /** "Manage todo items with due dates" → `todo-item`; `null` if no noun remains. */
 export function entityFromFeature(feature: Feature): string | null {
+  if (NEVER_ENTITY_FEATURE_IDS.has(feature.id)) return null;
   const words = feature.id.split('-');
   let start = 0;
   while (

@@ -17,7 +17,7 @@ describe('RulesFeatureExtractor', () => {
     assert.equal(result.source, 'rules');
     assert.deepEqual(
       result.features.map((f) => (typeof f === 'string' ? f : f.id)).sort(),
-      ['auth', 'manage-todos', 'search', 'store'].sort(),
+      ['auth', 'file-upload', 'manage-todos', 'search'].sort(),
     );
     assert.deepEqual(result.entities, ['Todo']);
   });
@@ -66,7 +66,8 @@ describe('RulesFeatureExtractor', () => {
 
   it('detects file upload keywords in Russian without emitting rest-api as a feature', async () => {
     const result = await extractor.extract('Сервис с загрузкой файлов и REST API');
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'store'));
+    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'file-upload'));
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'store'));
     assert.equal(result.api, true);
     assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'rest-api'));
     assert.equal(result.templateId, 'node-api');
@@ -87,10 +88,11 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
     expectEntities: string[];
     expectAuth?: boolean;
     expectUi?: boolean;
-    expectApiFlag?: boolean;
+    expectApi?: boolean;
     expectDatabase?: string;
     expectFeatureIds?: string[];
     forbidFeatureIds?: string[];
+    note?: string;
   }> = [
     {
       prompt: 'Вход в систему, затем список дел',
@@ -107,7 +109,15 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       prompt: 'Сайт блога: посты, комментарии',
       expectEntities: ['Post'],
       expectUi: true,
+      expectApi: true,
       forbidFeatureIds: ['frontend-ui', 'rest-api'],
+    },
+    {
+      prompt: 'Нужна страница поиска постов',
+      expectEntities: ['Post'],
+      expectUi: true,
+      expectApi: true,
+      expectFeatureIds: ['search', 'manage-posts'],
     },
     {
       prompt: 'Написать сервис для записи клиентов',
@@ -131,18 +141,74 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       forbidFeatureIds: ['auth'],
     },
     {
+      prompt: 'user accounts for the portal',
+      expectEntities: [],
+      expectAuth: true,
+    },
+    {
+      prompt: 'sign up for an account to save notes',
+      expectEntities: ['Note'],
+      expectAuth: true,
+    },
+    {
+      prompt: 'Веб-приложение с личным кабинетом',
+      expectEntities: [],
+      expectAuth: true,
+      expectUi: true,
+    },
+    {
       prompt: 'Приложение без авторизации для учёта задач',
       expectEntities: ['Task'],
       expectAuth: false,
     },
     {
+      prompt: 'без всякой авторизации, только заметки',
+      expectEntities: ['Note'],
+      expectAuth: false,
+    },
+    {
+      prompt: 'A notes app with no user login',
+      expectEntities: ['Note'],
+      expectAuth: false,
+    },
+    {
+      prompt: 'Notes app without any search',
+      expectEntities: ['Note'],
+      expectFeatureIds: ['manage-notes'],
+      forbidFeatureIds: ['search'],
+    },
+    {
+      prompt: 'Сервис без загрузки файлов, со входом',
+      expectEntities: [],
+      expectAuth: true,
+      forbidFeatureIds: ['file-upload', 'store'],
+    },
+    {
+      prompt: 'A note-taking app without search but with accounts',
+      expectEntities: ['Note'],
+      expectAuth: false,
+      forbidFeatureIds: ['search'],
+      expectFeatureIds: ['manage-notes'],
+    },
+    {
+      // Documented choice: bare «блог» still implies Post; «постов» alone is negated.
+      prompt: 'Блог без постов',
+      expectEntities: ['Post'],
+      note: 'bare blog still implies Post',
+    },
+    {
+      prompt: 'Приложение без постов и без статей',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-posts'],
+    },
+    {
       prompt: 'React dashboard with file upload and a REST API backed by Postgres',
       expectEntities: [],
       expectUi: true,
-      expectApiFlag: true,
+      expectApi: true,
       expectDatabase: 'PostgreSQL',
-      expectFeatureIds: ['store'],
-      forbidFeatureIds: ['rest-api', 'frontend-ui', 'database'],
+      expectFeatureIds: ['file-upload'],
+      forbidFeatureIds: ['store', 'rest-api', 'frontend-ui', 'database'],
     },
   ];
 
@@ -157,8 +223,8 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       if (row.expectUi !== undefined) {
         assert.equal(result.ui, row.expectUi, 'ui');
       }
-      if (row.expectApiFlag !== undefined) {
-        assert.equal(result.api, row.expectApiFlag, 'api');
+      if (row.expectApi !== undefined) {
+        assert.equal(result.api, row.expectApi, 'api');
       }
       if (row.expectDatabase !== undefined) {
         assert.equal(result.constraints.database, row.expectDatabase);
@@ -176,7 +242,7 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
         );
       }
       // Capability flags must never appear as fake domain entities.
-      for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Database', 'Search']) {
+      for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Database', 'Search', 'Store']) {
         assert.ok(!result.entities.includes(fake), `fake entity ${fake}`);
       }
     });

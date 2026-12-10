@@ -93,8 +93,9 @@ function extractFromText(text: string, source: FeatureExtraction['source']): Fea
   const wantsUi = matchedCapabilityIds.has('frontend-ui');
   const wantsApi = matchedCapabilityIds.has('rest-api');
   // Ambiguous / feature-only prompts keep today's default: API on, UI off.
+  // UI prompts that also name domain entities still need an API surface.
   const ui = wantsUi;
-  const api = wantsApi || !wantsUi;
+  const api = wantsApi || !wantsUi || entities.length > 0;
   const templateId: TemplateId = wantsUi ? 'vite-react' : 'node-api';
 
   return {
@@ -111,7 +112,7 @@ function extractFromText(text: string, source: FeatureExtraction['source']): Fea
 
 /**
  * True when some pattern matches and the match is not preceded by a simple
- * negation («без …», "no …", "without …", "not …").
+ * negation («без …», "no …", "without …", "not …") within a short same-clause window.
  */
 export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boolean {
   for (const pattern of patterns) {
@@ -125,10 +126,63 @@ export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boo
   return false;
 }
 
-/** Look behind the match for «без» / no / without / not as the previous token. */
+/** Modifiers allowed between a negation cue and the negated head («без всякой …», "no user …"). */
+const NEGATION_BRIDGES = new Set([
+  'any',
+  'a',
+  'an',
+  'the',
+  'all',
+  'such',
+  'user',
+  'of',
+  'всякой',
+  'всякая',
+  'всякое',
+  'всякие',
+  'всяких',
+  'любой',
+  'любая',
+  'любое',
+  'любые',
+  'никакой',
+  'никакая',
+  'никакое',
+  'никаких',
+]);
+
+/**
+ * Look behind the match for «без» / without / no / not within the previous 1–3
+ * tokens of the same clause. Only bridge modifiers may sit between the cue and
+ * the match (so «без авторизации для учёта задач» still yields Task).
+ * Clause boundaries: punctuation and `но` / `but` / `с` / `со` / `with`.
+ */
 function isNegatedAt(text: string, matchIndex: number): boolean {
   const before = text.slice(0, matchIndex);
-  return /(?:^|[^\p{L}\p{N}])(?:без|without|no|not)\s+$/iu.test(before);
+  const clause = before.slice(clauseStartIndex(before));
+  const words = clause.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.length === 0) return false;
+
+  // Negation cue must fall inside the last 3 tokens; bridges fill the gap.
+  const windowStart = Math.max(0, words.length - 3);
+  for (let i = words.length - 1; i >= windowStart; i--) {
+    if (!/^(?:без|without|no|not)$/iu.test(words[i]!)) continue;
+    const between = words.slice(i + 1);
+    if (between.every((word) => NEGATION_BRIDGES.has(word.toLowerCase()))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Index after the last clause boundary in `before` (punctuation or stop word). */
+function clauseStartIndex(before: string): number {
+  let start = 0;
+  const boundary = /[.!?;,:]|[^\p{L}\p{N}](?:но|but|с|со|with)(?=[^\p{L}\p{N}]|$)/giu;
+  for (const match of before.matchAll(boundary)) {
+    start = (match.index ?? 0) + match[0].length;
+  }
+  return start;
 }
 
 function detectDatabase(text: string): string {

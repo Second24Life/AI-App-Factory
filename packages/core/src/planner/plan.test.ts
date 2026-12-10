@@ -161,6 +161,31 @@ describe('entityFromFeature', () => {
     assert.equal(entityOf('add-new-categories-with-colors'), 'category');
     assert.equal(entityOf('search'), null);
   });
+
+  it('treats explicit never-entity capability ids as non-entities', () => {
+    assert.equal(entityOf('file-upload'), null);
+    assert.equal(entityOf('search'), null);
+  });
+});
+
+describe('planApp — never-entity capability modules', () => {
+  it('plans file-upload as a feature module without FileUpload/Upload/Store entities', async () => {
+    const spec = normalizeSpec({
+      name: 'Upload App',
+      description: 'Upload files',
+      features: [{ id: 'file-upload', title: 'File upload' }],
+      api: true,
+      ui: false,
+    });
+    const plan = await planApp(spec);
+    const upload = plan.modules.find((module) => module.id === 'file-upload');
+    assert.ok(upload);
+    assert.equal(upload?.kind, 'feature');
+    assert.deepEqual(
+      plan.entities.map((entity) => entity.name),
+      [],
+    );
+  });
 });
 
 describe('planApp — LlmPort injection', () => {
