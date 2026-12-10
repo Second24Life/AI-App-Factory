@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -17,7 +17,6 @@ import {
 const execFileAsync = promisify(execFile);
 
 const EXIT_OK = 0;
-const EXIT_STUB = 3;
 
 let ready = false;
 let workRoot = '';
@@ -36,7 +35,7 @@ after(async () => {
 });
 
 describe('e2e CLI smoke', { timeout: 300_000 }, () => {
-  it('runs aaf end-to-end with the fixture prompt through stub generation + validation', async (t) => {
+  it('generates node-api from the fixture prompt and passes validation', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
       return;
@@ -55,31 +54,21 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     ]);
 
     assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
-    assert.ok(
-      exitCode === EXIT_OK || exitCode === EXIT_STUB,
-      `expected exit 0 (ok) or 3 (stub), got ${exitCode}; stdout=${stdout}`,
-    );
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
 
     const result = JSON.parse(stdout) as CliJsonResult;
     assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
     if (!result.ok) return;
 
-    assert.ok(result.status === 'ok' || result.status === 'stub');
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, 'template');
+    assert.equal(result.warnings, undefined);
     assert.equal(result.prompt, prompt);
     assert.equal(result.outDir, outDir);
     assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'validate', 'package']);
+    assert.equal(result.templateId, 'node-api');
 
-    // Interim assertion while generation is stubbed: exit 3 + stubStages is expected.
-    if (result.status === 'stub') {
-      assert.equal(exitCode, EXIT_STUB);
-      assert.ok(result.stubStages.includes('generate'));
-    } else {
-      assert.equal(exitCode, EXIT_OK);
-      assert.deepEqual(result.stubStages, []);
-    }
-
-    // Fixture prompt may yield extracted features; smoke only requires a successful validate.
-    // CLI --json always includes validation after a completed pipeline run.
     assert.ok(result.validation, 'CLI --json must include a validation summary');
     assert.equal(result.validation.ok, true);
     assert.ok(result.validation.steps.length > 0);
@@ -89,23 +78,114 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
 
     await access(path.join(outDir, 'package.json'));
     await access(path.join(outDir, 'src', 'index.ts'));
+    await access(path.join(outDir, 'src', 'server.ts'));
     await access(path.join(outDir, 'README.md'));
+    await access(path.join(outDir, 'plan-manifest.json'));
 
     const pkg = JSON.parse(await readFile(path.join(outDir, 'package.json'), 'utf8')) as {
       name: string;
       scripts?: Record<string, string>;
     };
     assert.ok(pkg.name.length > 0);
+    assert.doesNotMatch(pkg.name, /\{\{/);
     assert.ok(pkg.scripts?.build, 'generated package must expose a build script');
+
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /## Features/);
+  });
+
+  it('generates vite-react from a UI prompt and passes validation', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'react-dashboard');
+    const { exitCode, stdout, stderr } = await runCli([
+      '--json',
+      '--prompt',
+      'React dashboard with auth and a todo list over a REST API',
+      '--out',
+      outDir,
+    ]);
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'index.html'));
+    await access(path.join(outDir, 'src', 'App.tsx'));
+    await access(path.join(outDir, 'vite.config.ts'));
+    await access(path.join(outDir, 'plan-manifest.json'));
+
+    const app = await readFile(path.join(outDir, 'src', 'App.tsx'), 'utf8');
+    assert.doesNotMatch(app, /\{\{/);
+
+    const tree = await listTree(outDir);
+    assert.ok(tree.includes('package.json'));
+    assert.ok(tree.includes('src/App.tsx') || tree.includes(`src${path.sep}App.tsx`));
+  });
+
+  it('resolves templates when CLI cwd is outside the repo (os.tmpdir)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'from-tmpdir');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'A tiny notes API', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(
+      exitCode,
+      EXIT_OK,
+      `expected exit 0 from tmpdir cwd, got ${exitCode}; stdout=${stdout}`,
+    );
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed from tmpdir: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.deepEqual(result.stubStages, []);
+    assert.ok(result.validation?.ok);
   });
 });
 
+async function listTree(root: string, prefix = ''): Promise<string[]> {
+  const entries = await readdir(path.join(root, prefix), { withFileTypes: true });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const rel = prefix === '' ? entry.name : path.join(prefix, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+      files.push(...(await listTree(root, rel)));
+    } else if (entry.isFile()) {
+      files.push(rel);
+    }
+  }
+  return files;
+}
+
 async function runCli(
   args: string[],
+  cwd: string = path.dirname(fixturePromptPath),
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   try {
     const completed = await execFileAsync(process.execPath, [cliBin, ...args], {
-      cwd: path.dirname(fixturePromptPath),
+      cwd,
       timeout: 280_000,
       maxBuffer: 2 * 1024 * 1024,
     });

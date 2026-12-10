@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
 import { planApp } from '@aaf/core';
-import { STUB_GENERATOR_ID } from '@aaf/generator';
+import { STUB_GENERATOR_ID, TEMPLATE_GENERATOR_ID } from '@aaf/generator';
 
 import { intakeFromPrompt } from './intake.js';
 import { PipelineStageError } from './errors.js';
@@ -139,16 +139,18 @@ describe('intake → planApp entity contract', () => {
 });
 
 describe('runPipeline', { timeout: 180_000 }, () => {
-  it('runs all stages, writes output, and reports the stub generator', async () => {
+  it('runs all stages, writes a node-api template app, and reports ok', async () => {
     const outDir = path.join(tempRoot, 'habit-tracker');
     const result = await runPipeline({
       prompt: 'A habit tracker API',
       outDir,
     });
 
-    assert.equal(result.status, 'stub');
+    assert.equal(result.status, 'ok');
     assert.deepEqual(result.stages, [...PIPELINE_STAGES]);
-    assert.deepEqual(result.stubStages, ['generate']);
+    assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, TEMPLATE_GENERATOR_ID);
+    assert.equal(result.warnings, undefined);
     assert.equal(result.outDir, outDir);
     assert.ok(result.plan);
     assert.equal(result.plan?.app.slug.length > 0, true);
@@ -162,12 +164,13 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     };
     assert.equal(pkg.name, result.plan?.app.slug);
 
-    const index = await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
-    assert.match(index, /is running/);
+    const server = await readFile(path.join(outDir, 'src', 'server.ts'), 'utf8');
+    assert.ok(server.includes(result.plan!.app.slug));
+    assert.doesNotMatch(server, /\{\{/);
     assert.equal(result.plan?.source, 'heuristic');
   });
 
-  it('yields a non-core-only plan for a feature-rich prompt', async () => {
+  it('yields a vite-react template for a feature-rich UI prompt', async () => {
     const outDir = path.join(tempRoot, 'feature-rich');
     const result = await runPipeline(
       {
@@ -177,7 +180,8 @@ describe('runPipeline', { timeout: 180_000 }, () => {
       { validate: { steps: [], tempRoot } },
     );
 
-    assert.equal(result.status, 'stub');
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stubStages, []);
     assert.ok(result.plan);
     assert.ok(result.extraction);
     assert.equal(result.extraction?.templateId, 'vite-react');
@@ -206,6 +210,12 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(manifest.templateId, 'vite-react');
     assert.ok(manifest.modules.some((module) => module.kind !== 'core'));
     assert.ok(manifest.entities.some((entity) => entity.name === 'Todo'));
+
+    await access(path.join(outDir, 'index.html'));
+    await access(path.join(outDir, 'src', 'App.tsx'));
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /## Features/);
+    assert.match(readme, /## Entities/);
   });
 
   it('returns a typed validate failure with plan and without writing output', async () => {
@@ -223,7 +233,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.ok(result.plan);
     assert.ok(result.validation);
     assert.equal(result.validation?.ok, false);
-    assert.deepEqual(result.stubStages, ['generate']);
+    assert.deepEqual(result.stubStages, []);
   });
 
   it('refuses a non-empty outDir unless overwrite is set', async () => {
@@ -244,9 +254,24 @@ describe('runPipeline', { timeout: 180_000 }, () => {
       { prompt: 'Occupied out dir', outDir },
       { overwrite: true, validate: { steps: [], tempRoot } },
     );
-    assert.equal(overwritten.status, 'stub');
+    assert.equal(overwritten.status, 'ok');
     assert.equal(overwritten.outDir, outDir);
     await accessGenerated(outDir);
+  });
+
+  it('can still force the stub generator via generate.forceStub', async () => {
+    const outDir = path.join(tempRoot, 'forced-stub');
+    const result = await runPipeline(
+      { prompt: 'Forced stub app', outDir },
+      { generate: { forceStub: true }, validate: { steps: [], tempRoot } },
+    );
+    assert.equal(result.status, 'stub');
+    assert.deepEqual(result.stubStages, ['generate']);
+    assert.equal(result.generator, STUB_GENERATOR_ID);
+    assert.ok(result.warnings?.some((w) => /forceStub/i.test(w)));
+    assert.match(result.message, /stub stages/i);
+    const index = await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
+    assert.match(index, /is running/);
   });
 
   it('fails intake on empty prompt', async () => {
@@ -255,8 +280,9 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(result.error?.stage, 'intake');
   });
 
-  it('records stub generator id from @aaf/generator', async () => {
+  it('records generator ids from @aaf/generator', async () => {
     assert.equal(STUB_GENERATOR_ID, 'stub');
+    assert.equal(TEMPLATE_GENERATOR_ID, 'template');
   });
 });
 

@@ -3,6 +3,7 @@ export { intakeFromPrompt } from './intake.js';
 export type { IntakeOptions, IntakeResult } from './intake.js';
 export { PipelineStageError } from './errors.js';
 export { PIPELINE_STAGES } from './types.js';
+export { resolveDefaultTemplateRoot, tryResolveDefaultTemplateRoot } from '@aaf/generator';
 export {
   createFeatureExtractor,
   ENTITY_RULES,
