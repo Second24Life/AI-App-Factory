@@ -1,0 +1,24 @@
+{
+  "name": "@aaf/cli",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI App Factory CLI (aaf): headless entry point for the generation pipeline",
+  "type": "module",
+  "bin": {
+    "aaf": "./bin/aaf.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "start": "node ./bin/aaf.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "tsx": "^4.20.6"
+  }
+}
