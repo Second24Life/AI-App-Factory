@@ -108,8 +108,11 @@ the planner turns into entities.
 | Entities | `Todo`, `Task`, `Note`, `Post`, `Comment`, `Product`, `Book` |
 
 `Comment` matches RU slang (коммента / комменту / …) and EN `commenting` / `commented`
-(not `commentary`). It is standalone (no `postId`): `PlanFieldType` has no reference type yet.
-Planner defaults give Comment a `body` field instead of `title`.
+(not `commentary`). Planner defaults give Comment a `body` field instead of `title`.
+
+**Relations** come from `CATALOG_RELATIONS` (re-export of core `DEFAULT_ENTITY_RELATIONS`):
+when both ends survive negation, intake sets `extraction.relations` and the planner attaches
+the same pairs (e.g. Comment→Post `postId`; Note/Post/…→User `userId` when auth matched).
 
 ## Development
 

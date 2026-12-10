@@ -200,6 +200,194 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.match(data, /return false;/);
   });
 
+  it('codegen: blog posts+comments API with relations (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-relations-api');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'блог: посты и комментарии', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'posts.ts'));
+    await access(path.join(outDir, 'src', 'models', 'comments.ts'));
+    await access(path.join(outDir, 'src', 'routes', 'posts.ts'));
+
+    const commentsModel = await readFile(path.join(outDir, 'src', 'models', 'comments.ts'), 'utf8');
+    assert.match(commentsModel, /postId/);
+    const postsRoutes = await readFile(path.join(outDir, 'src', 'routes', 'posts.ts'), 'utf8');
+    assert.match(postsRoutes, /comments/);
+    assert.match(postsRoutes, /deleteCommentBy/);
+    const serverTest = await readFile(path.join(outDir, 'src', 'server.test.ts'), 'utf8');
+    assert.match(serverTest, /nested/);
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /cascade/i);
+
+    // Generated app's own tests (FK + nested + cascade) must pass.
+    await execFileAsync('npm', ['test'], {
+      cwd: outDir,
+      timeout: 120_000,
+      env: { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false' },
+    });
+  });
+
+  it('codegen: blog posts+comments+auth API EN (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-auth-relations-api-en');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'Blog API with posts and comments and login', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    const commentsModel = await readFile(path.join(outDir, 'src', 'models', 'comments.ts'), 'utf8');
+    assert.match(commentsModel, /postId/);
+    assert.match(commentsModel, /userId/);
+    assert.match(commentsModel, /Omit<CommentCreateInput, "userId">/);
+
+    const serverTest = await readFile(path.join(outDir, 'src', 'server.test.ts'), 'utf8');
+    assert.match(serverTest, /nested/);
+    assert.match(serverTest, /rejects spoofed userId/);
+    assert.doesNotMatch(serverTest, /userId:\s*nestUser\.id,\s*\n\s*userId:/);
+
+    const commentsRoutes = await readFile(
+      path.join(outDir, 'src', 'routes', 'comments.ts'),
+      'utf8',
+    );
+    assert.match(commentsRoutes, /auth\.user\.id/);
+
+    await execFileAsync('npm', ['test'], {
+      cwd: outDir,
+      timeout: 120_000,
+      env: { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false' },
+    });
+  });
+
+  it('codegen: blog posts+comments+auth API RU (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-auth-relations-api-ru');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'API блога: посты, комментарии, авторизация', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    const commentsModel = await readFile(path.join(outDir, 'src', 'models', 'comments.ts'), 'utf8');
+    assert.match(commentsModel, /Omit<CommentCreateInput, "userId">/);
+    const serverTest = await readFile(path.join(outDir, 'src', 'server.test.ts'), 'utf8');
+    assert.match(serverTest, /nested/);
+
+    await execFileAsync('npm', ['test'], {
+      cwd: outDir,
+      timeout: 120_000,
+      env: { ...process.env, npm_config_audit: 'false', npm_config_fund: 'false' },
+    });
+  });
+
+  it('codegen: blog posts+comments+auth site EN (vite-react)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-auth-relations-ui-en');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'A react blog with posts, comments and login', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+
+    const commentForm = await readFile(
+      path.join(outDir, 'src', 'pages', 'CommentFormPage.tsx'),
+      'utf8',
+    );
+    assert.match(commentForm, /\{"Post"\}/);
+    assert.doesNotMatch(commentForm, /userId/);
+    assert.doesNotMatch(commentForm, /\{\s*"postId"\s*\}/);
+    const session = await readFile(path.join(outDir, 'src', 'auth', 'session.ts'), 'utf8');
+    assert.match(session, /userId/);
+  });
+
+  it('codegen: blog posts+comments+auth site RU (vite-react)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-auth-relations-ui-ru');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'Сайт блога с постами, комментариями и авторизацией', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+
+    const commentForm = await readFile(
+      path.join(outDir, 'src', 'pages', 'CommentFormPage.tsx'),
+      'utf8',
+    );
+    assert.match(commentForm, /\{"Post"\}/);
+    assert.doesNotMatch(commentForm, /userId/);
+    assert.doesNotMatch(commentForm, /\{\s*"postId"\s*\}/);
+  });
+
   it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));

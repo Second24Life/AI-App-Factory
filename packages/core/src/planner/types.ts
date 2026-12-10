@@ -34,6 +34,25 @@ export interface PlanField {
   required: boolean;
 }
 
+/**
+ * Child → parent link (MVP: `belongs-to` only).
+ * Implies a one-to-many from the parent side. Omitted on plans without relations.
+ */
+export type PlanRelationKind = 'belongs-to';
+
+/** What happens to child rows when the parent is deleted. */
+export type PlanOnDelete = 'cascade' | 'restrict';
+
+export interface PlanRelation {
+  kind: PlanRelationKind;
+  /** FK field on this (child) entity, e.g. `postId`. */
+  field: string;
+  /** Parent entity PascalCase name, e.g. `Post` or `User`. */
+  target: string;
+  /** Parent-delete behaviour. Default in catalog: `cascade`. */
+  onDelete: PlanOnDelete;
+}
+
 /** A persisted domain object, e.g. `Todo`. */
 export interface PlanEntity {
   /** PascalCase singular type name, unique within the plan. */
@@ -41,6 +60,11 @@ export interface PlanEntity {
   /** kebab-case plural used for URLs and table / collection names. */
   plural: string;
   fields: PlanField[];
+  /**
+   * Optional belongs-to relations (backward compatible when omitted / empty).
+   * FK fields named in `relations[].field` must also appear in `fields`.
+   */
+  relations?: PlanRelation[];
 }
 
 /**

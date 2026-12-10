@@ -9,6 +9,8 @@ export {
   transliterate,
 } from './identifiers.js';
 export type {
+  CodegenBelongsTo,
+  CodegenChildCollection,
   CodegenContract,
   CodegenEntity,
   CodegenFeatureTodo,

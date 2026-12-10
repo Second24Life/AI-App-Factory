@@ -68,10 +68,17 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
 | Template | Per CRUD entity | Auth (`kind: 'auth'`) | Other |
 |----------|-----------------|------------------------|-------|
 | `node-api` | `src/models/`, `src/repos/`, `src/routes/` + REST list/get/create/update/delete with validation | register/login + Bearer middleware on write routes | Rewrites `src/server.ts` |
-| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login + session; mock by default; API client when `apiCompanion` | Typed `src/api/client.ts` only with API companion |
+| `vite-react` | model, mock store, list + create/edit/detail pages, nav in `App.tsx` | Login + session; mock by default; API client when `apiCompanion` | Typed `src/api/client.ts` only with API companion |
 
 - Empty entity `fields` → defaults `id`, `title`, `createdAt` (Comment → `body` instead of
   `title`; also ensured if missing). Content may be `title` / `body` / `text`.
+- **Relations (T017):** belongs-to FKs from `PlanEntity.relations` → model fields + validation.
+  Missing/wrong-type FK → **400**; parent id missing → **404**. Nested
+  `GET|POST /api/{parent}/:id/{children}` alongside flat CRUD. Parent **DELETE** **cascades**
+  child rows by default (`restrict` → **409** while children exist). Documented in generated
+  README.
+- `vite-react`: child forms use a parent `<select>`; parent detail pages list children +
+  add-child form; mock stores seed a couple of related rows.
 - `node-api` `server.test.ts` builds create/patch JSON from each entity’s required writable
   fields (type-appropriate samples) — not a hardcoded `{ title: 'Hello' }`.
 - `node-api` CORS: `OPTIONS` → 204; `Access-Control-Allow-Origin` from `CORS_ORIGIN`

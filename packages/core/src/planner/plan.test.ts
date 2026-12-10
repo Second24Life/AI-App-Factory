@@ -69,9 +69,11 @@ describe('planApp — heuristic mode', () => {
       plan.entities.map((e) => [e.name, e.plural, e.fields.map((f) => f.name)]),
       [
         ['User', 'users', ['id', 'email', 'passwordHash', 'createdAt']],
-        ['Todo', 'todos', ['id', 'title', 'createdAt', 'updatedAt']],
+        ['Todo', 'todos', ['id', 'title', 'createdAt', 'updatedAt', 'userId']],
       ],
     );
+    const todo = plan.entities.find((entity) => entity.name === 'Todo');
+    assert.ok(todo?.relations?.some((relation) => relation.field === 'userId'));
     assert.deepEqual(
       plan.routes.map((r) => `${r.kind} ${r.method} ${r.path} [${r.module}]`),
       [
@@ -211,9 +213,10 @@ describe('planApp — Comment entity defaults', () => {
     );
     assert.deepEqual(
       comment.fields.map((field) => field.name),
-      ['id', 'body', 'createdAt', 'updatedAt'],
+      ['id', 'body', 'createdAt', 'updatedAt', 'postId'],
     );
     assert.equal(comment.fields.find((field) => field.name === 'body')?.type, 'string');
+    assert.ok(comment.relations?.some((relation) => relation.field === 'postId'));
   });
 });
 
@@ -243,8 +246,9 @@ describe('planApp — LlmPort injection', () => {
     const todo = plan.entities.find((e) => e.name === 'Todo')!;
     assert.deepEqual(
       todo.fields.map((f) => f.name),
-      ['id', 'title', 'dueDate', 'done'],
+      ['id', 'title', 'dueDate', 'done', 'userId'],
     );
+    assert.ok(todo.relations?.some((relation) => relation.field === 'userId'));
     const user = plan.entities.find((e) => e.name === 'User')!;
     assert.deepEqual(
       user.fields.map((f) => f.name),
@@ -287,5 +291,83 @@ describe('checkPlan', () => {
     assert.ok(paths.includes('routes[0].module'));
     assert.ok(paths.includes(`files[${plan.files.length - 1}].path`));
     assert.ok(paths.includes('modules[1].entities[1]'));
+  });
+});
+
+describe('entity relations (T017)', () => {
+  it('adds Comment.postId and nested routes when Post+Comment are planned', async () => {
+    const plan = await planApp(
+      normalizeSpec({
+        name: 'Blog',
+        description: 'Posts and comments',
+        features: ['Manage posts', 'Manage comments'],
+        api: true,
+        ui: false,
+      }),
+    );
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment);
+    assert.ok(comment.fields.some((field) => field.name === 'postId'));
+    assert.ok(
+      comment.relations?.some(
+        (relation) => relation.target === 'Post' && relation.field === 'postId',
+      ),
+    );
+    assert.ok(
+      plan.routes.some(
+        (route) => route.method === 'GET' && route.path === '/api/posts/:postId/comments',
+      ),
+    );
+    assert.ok(
+      plan.routes.some(
+        (route) => route.method === 'POST' && route.path === '/api/posts/:postId/comments',
+      ),
+    );
+    assert.deepEqual(checkPlan(plan), []);
+  });
+
+  it('skips userId ownership when auth is absent', async () => {
+    const plan = await planApp(
+      normalizeSpec({
+        name: 'Notes',
+        description: 'Notes only',
+        features: ['Manage notes'],
+        api: true,
+        ui: false,
+      }),
+    );
+    const note = plan.entities.find((entity) => entity.name === 'Note');
+    assert.ok(note);
+    assert.ok(!note.fields.some((field) => field.name === 'userId'));
+    assert.equal(note.relations?.length ?? 0, 0);
+  });
+
+  it('checkPlan rejects non-string FK field types', async () => {
+    const plan: AppPlan = structuredClone(
+      await planApp(
+        normalizeSpec({
+          name: 'Blog',
+          description: 'Posts and comments',
+          features: ['Manage posts', 'Manage comments'],
+          api: true,
+          ui: false,
+        }),
+      ),
+    );
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment);
+    const fk = comment.fields.find((field) => field.name === 'postId');
+    assert.ok(fk);
+    fk.type = 'number';
+    const issues = checkPlan(plan);
+    assert.ok(
+      issues.some(
+        (issue) =>
+          issue.message.includes('postId') &&
+          issue.message.includes('string') &&
+          issue.message.includes('number'),
+      ),
+      `expected FK type issue, got: ${JSON.stringify(issues)}`,
+    );
   });
 });

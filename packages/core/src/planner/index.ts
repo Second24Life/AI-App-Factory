@@ -8,6 +8,15 @@ export {
 } from './heuristics.js';
 export { checkPlan, type PlanIssue } from './check.js';
 export { refineEntityFields, entityFieldsResponseSchema } from './llm-refine.js';
+export {
+  DEFAULT_ENTITY_RELATIONS,
+  attachEntityRelations,
+  ensureRelationFields,
+  inferEntityRelations,
+  type DefaultEntityRelation,
+  type InferRelationsOptions,
+  type InferredRelation,
+} from './relations.js';
 export { APP_PLAN_VERSION } from './types.js';
 export type {
   AppPlan,
@@ -19,6 +28,9 @@ export type {
   PlanFileKind,
   PlanModule,
   PlanModuleKind,
+  PlanOnDelete,
+  PlanRelation,
+  PlanRelationKind,
   PlanRoute,
   PlanSource,
   PlanStack,

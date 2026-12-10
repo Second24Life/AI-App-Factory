@@ -1,4 +1,4 @@
-import type { AppPlan, PlanEntity, PlanField, PlanFieldType } from '@aaf/core';
+import type { AppPlan, PlanEntity, PlanField, PlanFieldType, PlanRelation } from '@aaf/core';
 
 import type { KnownTemplateId } from '../templates/ids.js';
 import {
@@ -8,6 +8,8 @@ import {
   toSafeKebab,
 } from './identifiers.js';
 import type {
+  CodegenBelongsTo,
+  CodegenChildCollection,
   CodegenContract,
   CodegenEntity,
   CodegenFeatureTodo,
@@ -46,6 +48,7 @@ const COMMENT_DEFAULT_FIELDS: ReadonlyArray<{
  * Build a deterministic codegen contract from an `AppPlan`.
  * Empty entity fields get id / title / createdAt defaults (Comment → body).
  * Capability modules (`kind: 'feature'`) become TODOs — never fake entities.
+ * Belongs-to relations from the plan become FK metadata + inverse children.
  *
  * `hasApi` means an **API companion is actually emitted** (this run is `node-api`,
  * or `apiCompanion` was set for a dual vite+api emit) — not merely
@@ -69,7 +72,31 @@ export function buildCodegenContract(
 
   for (const entity of plan.entities) {
     if (!crudNames.has(entity.name)) continue;
-    crudEntities.push(toCodegenEntity(entity, usedNames, usedPlurals));
+    crudEntities.push(toCodegenEntity(entity, plan, hasAuth, usedNames, usedPlurals));
+  }
+
+  // Wire inverse children now that all CRUD entities exist.
+  const byName = new Map(crudEntities.map((entity) => [entity.name, entity]));
+  for (const entity of crudEntities) {
+    for (const field of entity.fields) {
+      const relation = field.relation;
+      if (!relation || relation.targetIsAuthUser) continue;
+      const parent = byName.get(relation.target);
+      if (!parent) continue;
+      const childMeta: CodegenChildCollection = {
+        name: entity.name,
+        plural: entity.plural,
+        varName: entity.varName,
+        pluralVar: entity.pluralVar,
+        foreignKey: field.name,
+        onDelete: relation.onDelete,
+        label: entity.label,
+        pluralLabel: entity.pluralLabel,
+      };
+      if (!parent.children.some((child) => child.name === childMeta.name)) {
+        parent.children.push(childMeta);
+      }
+    }
   }
 
   const featureTodos = plan.modules
@@ -95,6 +122,8 @@ function resolveHasApiCompanion(options: BuildCodegenContractOptions): boolean {
 
 function toCodegenEntity(
   entity: PlanEntity,
+  plan: AppPlan,
+  hasAuth: boolean,
   usedNames: Set<string>,
   usedPlurals: Set<string>,
 ): CodegenEntity {
@@ -112,7 +141,17 @@ function toCodegenEntity(
   const sourceFields =
     entity.fields.length > 0 ? ensureCoreFields(entity.fields, name) : defaultPlanFields(name);
   const usedFieldNames = new Set<string>();
-  const fields = sourceFields.map((field) => toCodegenField(field, usedFieldNames));
+  const relationByField = new Map(
+    (entity.relations ?? []).map((relation) => [relation.field, relation]),
+  );
+
+  const fields = sourceFields.map((field) =>
+    toCodegenField(field, usedFieldNames, relationByField.get(field.name), plan, hasAuth),
+  );
+
+  const relations = fields
+    .map((field) => field.relation)
+    .filter((relation): relation is CodegenBelongsTo => relation !== undefined);
 
   return {
     name,
@@ -122,18 +161,51 @@ function toCodegenEntity(
     label: entity.name,
     pluralLabel: entity.plural,
     fields,
+    relations,
+    children: [],
   };
 }
 
-function toCodegenField(field: PlanField, used: Set<string>): CodegenField {
+function toCodegenField(
+  field: PlanField,
+  used: Set<string>,
+  relation: PlanRelation | undefined,
+  plan: AppPlan,
+  hasAuth: boolean,
+): CodegenField {
   const base = toSafeIdentifier(field.name, 'field');
   const name = uniquify(base, used);
   used.add(name);
-  return {
+  const codegenField: CodegenField = {
     name,
     type: toFieldType(field.type),
     required: field.required,
     label: field.name,
+  };
+  if (relation !== undefined) {
+    codegenField.relation = toCodegenBelongsTo(relation, plan, hasAuth);
+  }
+  return codegenField;
+}
+
+function toCodegenBelongsTo(
+  relation: PlanRelation,
+  plan: AppPlan,
+  hasAuth: boolean,
+): CodegenBelongsTo {
+  const targetIsAuthUser = relation.target === 'User' && hasAuth;
+  const parent = plan.entities.find((entity) => entity.name === relation.target);
+  const targetPlural = targetIsAuthUser
+    ? 'users'
+    : toSafeKebab(parent?.plural ?? `${relation.target}s`, 'items');
+  const targetVar = toCamelIdentifier(relation.target, 'parent');
+  return {
+    kind: 'belongs-to',
+    target: relation.target,
+    targetPlural,
+    targetVar,
+    onDelete: relation.onDelete,
+    targetIsAuthUser,
   };
 }
 

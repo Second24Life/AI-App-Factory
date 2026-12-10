@@ -274,6 +274,126 @@ describe('node-api codegen', () => {
   });
 });
 
+describe('relations codegen (T017)', () => {
+  it('node-api emits FK, nested routes, cascade, and FK tests for Post+Comment', async () => {
+    const plan = await planFrom(['Manage posts', 'Manage comments'], { api: true, ui: false });
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment?.fields.some((field) => field.name === 'postId'));
+
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    assert.match(tree.files['src/models/comments.ts'] ?? '', /postId:/);
+    assert.match(tree.files['src/routes/posts.ts'] ?? '', /\/comments\$/);
+    assert.match(tree.files['src/routes/posts.ts'] ?? '', /deleteCommentBy/);
+    assert.match(tree.files['src/routes/comments.ts'] ?? '', /getPost/);
+    assert.match(tree.files['src/routes/comments.ts'] ?? '', /Post not found/);
+    assert.match(tree.files['README.md'] ?? '', /404/);
+    assert.match(tree.files['README.md'] ?? '', /cascade/i);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /nested \/api\/posts/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /unknownParent/);
+  });
+
+  it('vite-react emits parent select, detail page, and seeded mock stores', async () => {
+    const plan = await planFrom(['Manage posts', 'Manage comments'], { api: true, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    assert.match(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /<select/);
+    assert.match(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /listPost/);
+    assert.match(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /\{"Post"\}/);
+    assert.doesNotMatch(tree.files['src/pages/CommentFormPage.tsx'] ?? '', /\{\s*"postId"\s*\}/);
+    assert.ok(tree.files['src/pages/PostDetailPage.tsx']);
+    assert.match(tree.files['src/pages/PostDetailPage.tsx'] ?? '', /Add/);
+    assert.match(tree.files['src/mock/posts-store.ts'] ?? '', /Sample Post/);
+    assert.match(tree.files['src/mock/comments-store.ts'] ?? '', /postId: '1'/);
+    assert.match(tree.files['src/App.tsx'] ?? '', /PostDetailPage/);
+  });
+
+  it('node-api with posts+comments+auth typechecks (no duplicate userId in nested tests)', async () => {
+    const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {
+      api: true,
+      ui: false,
+    });
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment?.fields.some((field) => field.name === 'userId'));
+    assert.ok(comment?.fields.some((field) => field.name === 'postId'));
+
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+
+    const commentsModel = tree.files['src/models/comments.ts'] ?? '';
+    assert.match(commentsModel, /Omit<CommentCreateInput, "userId">/);
+    assert.match(commentsModel, /userId: string/);
+    assert.doesNotMatch(commentsModel, /userId\?:/);
+
+    const commentsRoutes = tree.files['src/routes/comments.ts'] ?? '';
+    assert.match(commentsRoutes, /requireAuthUser/);
+    assert.match(commentsRoutes, /auth\.user\.id/);
+    assert.match(commentsRoutes, /userId cannot be changed/);
+    assert.match(commentsRoutes, /must match the authenticated user/);
+
+    const postsRoutes = tree.files['src/routes/posts.ts'] ?? '';
+    assert.match(postsRoutes, /auth\.user\.id/);
+
+    const serverTest = tree.files['src/server.test.ts'] ?? '';
+    assert.match(serverTest, /nested \/api\/posts/);
+    assert.match(serverTest, /rejects spoofed userId/);
+    assert.match(serverTest, /cannot change userId/);
+    // No duplicate object keys in nested create bodies (TS1117).
+    const nestedBodies = [...serverTest.matchAll(/body: JSON\.stringify\(\{([\s\S]*?)\}\)/g)].map(
+      (match) => match[1] ?? '',
+    );
+    for (const body of nestedBodies) {
+      const userIdCount = (body.match(/\buserId\s*:/g) ?? []).length;
+      assert.ok(userIdCount <= 1, `duplicate userId in body:\n${body}`);
+    }
+    // Nested create body must not send client userId (ownership from token).
+    assert.match(serverTest, /nestedCreate[\s\S]*?JSON\.stringify\(\{[\s\S]*?body: 'Hello'/);
+    assert.doesNotMatch(
+      serverTest,
+      /nestedCreate[\s\S]*?JSON\.stringify\(\{[\s\S]*?userId:[\s\S]*?\}\)/,
+    );
+  });
+
+  it('vite-react with posts+comments+auth drops userId input and labels parent entity', async () => {
+    const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {
+      api: true,
+      ui: true,
+    });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+
+    const commentForm = tree.files['src/pages/CommentFormPage.tsx'] ?? '';
+    assert.match(commentForm, /\{"Post"\}/);
+    assert.doesNotMatch(commentForm, /userId/);
+    assert.doesNotMatch(commentForm, /\{\s*"postId"\s*\}/);
+    assert.match(commentForm, /postId:/);
+
+    const postForm = tree.files['src/pages/PostFormPage.tsx'] ?? '';
+    assert.doesNotMatch(postForm, /userId/);
+
+    const commentModel = tree.files['src/models/comments.ts'] ?? '';
+    assert.match(commentModel, /export interface CommentInput/);
+    assert.match(commentModel, /userId: string/);
+    assert.doesNotMatch(commentModel, /export interface CommentInput \{[^}]*userId/s);
+
+    const session = tree.files['src/auth/session.ts'] ?? '';
+    assert.match(session, /userId: string/);
+    assert.match(session, /userId: '1'/);
+
+    const mockComments = tree.files['src/mock/comments-store.ts'] ?? '';
+    assert.match(mockComments, /loadSession/);
+    assert.match(mockComments, /session\?\.userId/);
+  });
+});
+
 describe('vite-react codegen', () => {
   it('vite-only with entities (api:true in plan) still defaults to mock — no remote client', async () => {
     const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {
