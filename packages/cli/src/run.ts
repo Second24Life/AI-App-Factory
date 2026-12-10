@@ -35,6 +35,13 @@ export interface CliValidationSummary {
   }>;
 }
 
+/** Compact feature list embedded in `--json` output (from intake extraction / plan). */
+export interface CliFeatureSummary {
+  id: string;
+  title: string;
+  priority?: string;
+}
+
 /** JSON summary printed with `--json`. Stable contract for scripts and the API layer. */
 export type CliJsonResult =
   | {
@@ -47,6 +54,12 @@ export type CliJsonResult =
       outDir: string;
       stages: PipelineResult['stages'];
       stubStages: PipelineResult['stubStages'];
+      /** Extracted intake features (empty when core-only). */
+      features: CliFeatureSummary[];
+      /** Starter template chosen by intake. */
+      templateId?: string;
+      /** Obvious entity names from intake / plan. */
+      entities: string[];
       validation?: CliValidationSummary;
     }
   | {
@@ -118,6 +131,9 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
 
   if (args.json) {
     const validation = toValidationSummary(result);
+    const features = toFeatureSummary(result);
+    const entities = toEntityNames(result);
+    const templateId = result.extraction?.templateId ?? result.plan?.templateId;
     const summary: CliJsonResult = {
       ok: true,
       version: CLI_VERSION,
@@ -128,6 +144,9 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       outDir,
       stages: result.stages,
       stubStages: result.stubStages,
+      features,
+      entities,
+      ...(templateId !== undefined ? { templateId } : {}),
       ...(validation !== undefined ? { validation } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
@@ -168,6 +187,36 @@ function toValidationSummary(result: PipelineResult): CliValidationSummary | und
       exitCode: step.exitCode,
     })),
   };
+}
+
+function toFeatureSummary(result: PipelineResult): CliFeatureSummary[] {
+  const extracted = result.extraction?.features;
+  if (extracted !== undefined) {
+    return extracted.map((feature) => {
+      if (typeof feature === 'string') {
+        return { id: feature, title: feature };
+      }
+      return {
+        id: feature.id ?? feature.title,
+        title: feature.title,
+        ...(feature.priority !== undefined ? { priority: feature.priority } : {}),
+      };
+    });
+  }
+  const modules = result.plan?.modules ?? [];
+  return modules
+    .filter((module) => module.kind !== 'core')
+    .map((module) => ({
+      id: module.id,
+      title: module.title,
+    }));
+}
+
+function toEntityNames(result: PipelineResult): string[] {
+  if (result.extraction?.entities !== undefined && result.extraction.entities.length > 0) {
+    return [...result.extraction.entities];
+  }
+  return (result.plan?.entities ?? []).map((entity) => entity.name);
 }
 
 function fail(

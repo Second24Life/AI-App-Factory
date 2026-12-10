@@ -78,7 +78,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
       assert.deepEqual(result.stubStages, []);
     }
 
-    // Intake does not extract features yet — do not require entities/routes in the plan.
+    // Fixture prompt may yield extracted features; smoke only requires a successful validate.
     // CLI --json always includes validation after a completed pipeline run.
     assert.ok(result.validation, 'CLI --json must include a validation summary');
     assert.equal(result.validation.ok, true);

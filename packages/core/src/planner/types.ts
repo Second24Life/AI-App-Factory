@@ -107,4 +107,9 @@ export interface AppPlan {
   files: PlanFile[];
   /** Non-fatal planner remarks (e.g. ignored LLM output). */
   warnings: string[];
+  /**
+   * Preferred starter template id from intake (`node-api` | `vite-react`).
+   * Optional for backward compatibility with hand-built plans.
+   */
+  templateId?: string;
 }

@@ -2,6 +2,8 @@ import type { AppPlan, LlmPort } from '@aaf/core';
 import type { GenerateOptions } from '@aaf/generator';
 import type { ValidateOptions, ValidationReport } from '@aaf/validator';
 
+import type { FeatureExtraction, FeatureExtractor } from './features/types.js';
+
 /** Ordered MVP stages. */
 export const PIPELINE_STAGES = ['intake', 'plan', 'generate', 'validate', 'package'] as const;
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
@@ -19,6 +21,12 @@ export interface PipelineOptions {
    * fully offline (heuristic planner only). Real providers land later behind a flag.
    */
   llm?: LlmPort;
+  /**
+   * Intake feature extraction mode. Default `rules` (deterministic catalog).
+   * `llm` selects the LLM seam (currently falls back to rules — offline).
+   * Pass a custom `FeatureExtractor` to override entirely.
+   */
+  featureExtractor?: 'rules' | 'llm' | FeatureExtractor;
   /** Forwarded to the generator (template hooks). */
   generate?: GenerateOptions;
   /** Forwarded to the validator. */
@@ -48,6 +56,8 @@ export interface PipelineResult {
   /** Absolute output directory when the package stage wrote files. */
   outDir?: string;
   plan?: AppPlan;
+  /** Intake extraction (features, template, entities) when intake succeeded. */
+  extraction?: FeatureExtraction;
   validation?: ValidationReport;
   /** Present when `status` is `failed`. */
   error?: PipelineStageFailure;

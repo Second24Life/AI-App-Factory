@@ -29,8 +29,8 @@ const tree = await generate(await planApp(normalizeSpec(input)));
 ```
 
 The stub reads only `plan.app` (`name`, `slug`, `description`) and `plan.modules` (titles and
-kinds, listed as README features). It **ignores `plan.routes`** (and `entities`, `stack`, `files`)
-for now — rendering routes / the file manifest arrives with template support.
+kinds, listed as README features). It also emits `plan-manifest.json` (modules, entities, routes,
+`templateId`) and lists entities in the README. Full route/entity codegen arrives with template support.
 
 ## Stub output
 
