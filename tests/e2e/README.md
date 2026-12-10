@@ -7,8 +7,11 @@ Run them locally or via the optional nightly / manual workflow.
 
 | Test | Path | Assertion |
 |------|------|-----------|
-| CLI smoke | `smoke.test.ts` | `aaf` with `fixtures/prompt.txt` → pipeline completes (`ok` or interim `stub`), output dir written |
+| CLI smoke | `smoke.test.ts` | `aaf` with `fixtures/prompt.txt` → pipeline completes (`ok` or interim `stub`), output dir written; optional `validation` summary must be `ok` when present |
 | Templates | `templates.test.ts` | Copy `templates/*`, substitute `{{placeholders}}`, `npm install` + `typecheck` + `build` |
+
+Intake still does **not** extract features from free text, so the smoke test does not
+require plan entities/routes — only that the stub tree was packaged and validation passed.
 
 ### Skip / fail behavior (CLI smoke)
 

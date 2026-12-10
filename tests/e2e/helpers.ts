@@ -24,6 +24,11 @@ export function skipReason(ready: boolean): string | boolean {
   return ready ? false : 'Pipeline/CLI not available in this checkout (need T007).';
 }
 
+export type CliValidationSummary = {
+  ok: boolean;
+  steps: Array<{ id: string; status: string; exitCode: number | null }>;
+};
+
 export type CliJsonSuccess = {
   ok: true;
   status: 'ok' | 'stub';
@@ -32,11 +37,13 @@ export type CliJsonSuccess = {
   outDir: string;
   stages: string[];
   stubStages: string[];
+  validation?: CliValidationSummary;
 };
 
 export type CliJsonFailure = {
   ok: false;
   error: { code: string; message: string; stage?: string };
+  validation?: CliValidationSummary;
 };
 
 export type CliJsonResult = CliJsonSuccess | CliJsonFailure;
