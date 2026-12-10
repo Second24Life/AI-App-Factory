@@ -10,6 +10,7 @@ export { readProjectFiles } from './read-project-files.js';
 export { DEFAULT_MAX_FIX_ITERATIONS } from './types.js';
 export type {
   FilePatch,
+  FixAttempt,
   FixFailure,
   Fixer,
   FixIterationRecord,

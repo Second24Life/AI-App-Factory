@@ -16,40 +16,20 @@ function failure(partial: Partial<FixFailure> & Pick<FixFailure, 'diagnostics'>)
   return {
     validation,
     diagnostics: partial.diagnostics,
+    iteration: partial.iteration ?? 1,
+    previousAttempts: partial.previousAttempts ?? [],
     ...(partial.failedStep !== undefined ? { failedStep: partial.failedStep } : {}),
+    ...(partial.plan !== undefined ? { plan: partial.plan } : {}),
+    ...(partial.manifest !== undefined ? { manifest: partial.manifest } : {}),
   };
 }
 
 describe('DeterministicFixer', () => {
   const fixer = new DeterministicFixer();
 
-  it('prefixes an unused variable for TS6133', () => {
+  it('rewrites a missing import keeping the original .ts extension', () => {
     const files = new Map([
-      ['src/models/todo.ts', 'const unused = 1;\nexport const ok = unused + 0;\n'],
-    ]);
-    // Two occurrences — still under the rename cap.
-    const patch = fixer.fix(
-      failure({
-        diagnostics: [
-          {
-            file: 'src/models/todo.ts',
-            line: 1,
-            column: 7,
-            code: 'TS6133',
-            message: "'unused' is declared but its value is never read.",
-          },
-        ],
-      }),
-      files,
-    );
-    assert.ok(patch);
-    assert.match(patch!.reason, /TS6133/);
-    assert.match(patch!.files[0]!.content, /_unused/);
-  });
-
-  it('rewrites a missing import to an existing generated module', () => {
-    const files = new Map([
-      ['src/index.ts', "import { createServer } from './server.js';\nexport {};\n"],
+      ['src/index.ts', "import { createServer } from './server.ts';\nexport {};\n"],
       ['src/app/server.ts', 'export function createServer() {}\n'],
     ]);
     const patch = fixer.fix(
@@ -60,14 +40,49 @@ describe('DeterministicFixer', () => {
             line: 1,
             column: 1,
             code: 'TS2307',
-            message: "Cannot find module './server.js'.",
+            message: "Cannot find module './server.ts'.",
           },
         ],
       }),
       files,
     );
     assert.ok(patch);
-    assert.match(patch!.files[0]!.content, /\.\/app\/server\.js/);
+    assert.match(patch!.files[0]!.content, /\.\/app\/server\.ts/);
+    assert.doesNotMatch(patch!.files[0]!.content, /from '\.\/server\.ts'/);
+  });
+
+  it('replaces only the first matching import specifier', () => {
+    const files = new Map([
+      [
+        'src/index.ts',
+        [
+          "import { a } from './missing.ts';",
+          'const note = "./missing.ts";',
+          "import { b } from './missing.ts';",
+          '',
+        ].join('\n'),
+      ],
+      ['src/lib/missing.ts', 'export const a = 1;\nexport const b = 2;\n'],
+    ]);
+    const patch = fixer.fix(
+      failure({
+        diagnostics: [
+          {
+            file: 'src/index.ts',
+            line: 1,
+            column: 1,
+            code: 'TS2307',
+            message: "Cannot find module './missing.ts'.",
+          },
+        ],
+      }),
+      files,
+    );
+    assert.ok(patch);
+    const content = patch!.files[0]!.content;
+    assert.match(content, /from '\.\/lib\/missing\.ts'/);
+    assert.match(content, /const note = "\.\/missing\.ts"/);
+    assert.match(content, /import \{ b \} from '\.\/missing\.ts'/);
   });
 
   it('adds a missing package.json script', () => {

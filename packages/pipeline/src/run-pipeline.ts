@@ -5,7 +5,7 @@ import {
   tryResolveDefaultTemplateRoot,
   type GeneratedTree,
 } from '@aaf/generator';
-import type { ValidationReport } from '@aaf/validator';
+import { validate, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
 import { createFeatureExtractor, type FeatureExtraction } from './features/index.js';
@@ -13,6 +13,7 @@ import { runValidateFixLoop, type FixLoopReport } from './fix/index.js';
 import { intakeFromPrompt } from './intake.js';
 import { assertOutDirReady, writePackagedTree } from './out-dir.js';
 import {
+  PIPELINE_STAGES,
   type PipelineOptions,
   type PipelineStage,
   type RunPipeline,
@@ -20,15 +21,14 @@ import {
 } from './types.js';
 
 /**
- * Runs Spec Intake → Planner → Generate → Package → (optional Validate/Fix).
+ * Runs Spec Intake → Planner → Generate → Validate (temp) → Package → (optional on-disk fix).
  * No LLM is used unless `options.llm` is injected (prototype = offline / fake only).
- * Validation runs only when `options.validateAndFix` is set (CLI `--validate`).
+ * Pre-package temp validation always runs (broken trees are not written to outDir).
+ * The on-disk validate→fix loop runs only when `options.validateAndFix` / CLI `--validate`.
  */
 export const runPipeline: RunPipeline = async (request, options = {}) => {
   const validateAndFix = resolveValidateAndFix(options);
-  const stages: PipelineStage[] = validateAndFix
-    ? ['intake', 'plan', 'generate', 'package', 'validate']
-    : ['intake', 'plan', 'generate', 'package'];
+  const stages: PipelineStage[] = [...PIPELINE_STAGES];
   const stubStages: PipelineStage[] = [];
   let currentStage: PipelineStage = 'intake';
   let plan: AppPlan | undefined;
@@ -88,6 +88,32 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     const warnings = [...(tree.meta.warnings ?? [])];
     const generator = tree.meta.generator;
 
+    currentStage = 'validate';
+    try {
+      validation = await validate(tree, options.validate ?? {});
+    } catch (error) {
+      throw wrapStageError('validate', error);
+    }
+
+    if (!validation.ok) {
+      const failed = validation.steps.find((step) => step.status === 'failed');
+      const detail = failed
+        ? `step "${failed.id}" exited ${failed.exitCode ?? 'null'}${failed.error ? ` (${failed.error})` : ''}`
+        : 'one or more steps failed';
+      return {
+        status: 'failed',
+        message: `Validation failed: ${detail}.`,
+        stages,
+        stubStages,
+        plan,
+        ...(extraction !== undefined ? { extraction } : {}),
+        validation,
+        generator,
+        ...(warnings.length > 0 ? { warnings } : {}),
+        error: { stage: 'validate', message: `Validation failed: ${detail}.` },
+      };
+    }
+
     currentStage = 'package';
     try {
       await writePackagedTree(tree, request.outDir, options.overwrite === true, options.outDir);
@@ -107,8 +133,9 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
             ...pickProjectValidateOptions(options.validate),
             ...(validateAndFix.validate ?? {}),
           },
+          plan,
         });
-        validation = fixLoop.iterations[fixLoop.iterations.length - 1]?.validation;
+        validation = fixLoop.iterations[fixLoop.iterations.length - 1]?.validation ?? validation;
       } catch (error) {
         throw wrapStageError('validate', error);
       }
@@ -200,7 +227,7 @@ function resolveValidateAndFix(options: PipelineOptions): ValidateAndFixOptions 
   return value;
 }
 
-/** Map legacy `ValidateOptions` fields that apply to on-disk project validation. */
+/** Map temp `ValidateOptions` fields that apply to on-disk project validation. */
 function pickProjectValidateOptions(
   options: PipelineOptions['validate'],
 ): ValidateAndFixOptions['validate'] {

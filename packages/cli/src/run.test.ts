@@ -60,6 +60,7 @@ describe('runCli', () => {
     assert.match(t.stdout(), /--force/);
     assert.match(t.stdout(), /--validate/);
     assert.match(t.stdout(), /--max-fix-iterations/);
+    assert.match(t.stdout(), /temp dir/);
     assert.match(t.stdout(), /3 {2}stub fallback/);
     assert.match(t.stdout(), /warnings/);
   });
@@ -115,7 +116,7 @@ describe('runCli', () => {
       prompt: 'A todo API',
       promptSource: 'flag',
       outDir: path.resolve(cwd, 'todo'),
-      stages: ['intake', 'plan', 'generate', 'package', 'validate'],
+      stages: ['intake', 'plan', 'generate', 'validate', 'package'],
       stubStages: ['generate'],
       features: [],
       entities: [],
@@ -242,7 +243,7 @@ describe('runCli', () => {
           status: 'ok',
           message: 'ok',
           stubStages: [],
-          stages: ['intake', 'plan', 'generate', 'package', 'validate'],
+          stages: ['intake', 'plan', 'generate', 'validate', 'package'],
         });
       },
     });

@@ -1,9 +1,11 @@
 import type { FixLoopReport } from './types.js';
 
+const STDERR_TAIL = 2_000;
+
 /** Pretty multi-line summary for CLI stdout / stderr. */
 export function formatFixLoopSummary(report: FixLoopReport): string {
   const lines: string[] = [
-    `Validate/fix: ${report.ok ? 'ok' : 'failed'} after ${report.iterations.length}/${report.maxIterations} iteration(s)`,
+    `Validate/fix: ${report.ok ? 'ok' : 'failed'} after ${report.iterations.length} validation(s), max ${report.maxIterations} patch(es)`,
     `  project: ${report.projectDir}`,
   ];
 
@@ -38,23 +40,38 @@ export function toFixLoopJson(report: FixLoopReport): Record<string, unknown> {
     iterations: report.iterations.map((iteration) => ({
       index: iteration.index,
       ok: iteration.validation.ok,
-      steps: iteration.validation.steps.map((step) => ({
-        id: step.id,
-        status: step.status,
-        exitCode: step.exitCode,
-        timedOut: step.timedOut,
-        ...(step.diagnostics !== undefined && step.diagnostics.length > 0
-          ? {
-              diagnostics: step.diagnostics.map((d) => ({
-                file: d.file,
-                line: d.line,
-                code: d.code,
-                message: d.message,
-              })),
-            }
-          : {}),
-      })),
+      steps: iteration.validation.steps.map((step) => {
+        const failed = step.status === 'failed';
+        return {
+          id: step.id,
+          status: step.status,
+          exitCode: step.exitCode,
+          timedOut: step.timedOut,
+          ...(failed
+            ? {
+                command: step.command,
+                ...(step.error !== undefined ? { error: step.error } : {}),
+                stderrTail: trimTail(step.stderr, STDERR_TAIL),
+              }
+            : {}),
+          ...(step.diagnostics !== undefined && step.diagnostics.length > 0
+            ? {
+                diagnostics: step.diagnostics.map((d) => ({
+                  file: d.file,
+                  line: d.line,
+                  code: d.code,
+                  message: d.message,
+                })),
+              }
+            : {}),
+        };
+      }),
       ...(iteration.fix !== undefined ? { fix: iteration.fix } : {}),
     })),
   };
+}
+
+function trimTail(text: string, max: number): string {
+  if (text.length <= max) return text;
+  return `[...truncated...]\n${text.slice(text.length - max)}`;
 }

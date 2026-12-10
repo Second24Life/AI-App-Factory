@@ -14,10 +14,10 @@ Options:
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory for the generated project (default: ${DEFAULT_OUT_DIR})
       --force                Replace a previous aaf output dir (requires .aaf-output.json)
-      --validate             After packaging, run install/typecheck/build (and test if present)
-                             with a deterministic fix loop (no network LLM)
+      --validate             After packaging, re-validate on disk with a deterministic fix loop
+                             (no network LLM). Leaves node_modules / dist / package-lock in --out.
       --max-fix-iterations <n>
-                             Max validate→fix rounds when --validate is set (default: ${DEFAULT_MAX_FIX_ITERATIONS})
+                             Max fix patches when --validate is set (default: ${DEFAULT_MAX_FIX_ITERATIONS})
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show this help
   -v, --version              Show version
@@ -25,7 +25,8 @@ Options:
 Notes:
   --force only replaces directories that contain .aaf-output.json from a prior aaf run.
   Unmarked dirs, dirs that contain .git, symlinks, and dangerous paths are refused.
-  Validation does not run unless --validate is passed (keeps default generate fast).
+  By default the pipeline validates the generated tree in a temp dir before packaging
+  (broken output is not written). --validate adds an on-disk validate→fix loop after package.
 
 Exit codes:
   0  pipeline completed with template-backed generation

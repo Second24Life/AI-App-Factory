@@ -30,11 +30,25 @@ describe('resolveProjectSteps', () => {
     assert.deepEqual(steps, ['ci', 'typecheck', 'build', 'test']);
   });
 
-  it('uses install without a lockfile and skips missing scripts', async () => {
+  it('uses install without a lockfile and still requires typecheck/build', async () => {
     const dir = path.join(tempRoot, 'no-lock');
     await mkdir(dir, { recursive: true });
     const steps = await resolveProjectSteps(dir, { build: 'node build.js' });
-    assert.deepEqual(steps, ['install', 'build']);
+    assert.deepEqual(steps, ['install', 'typecheck', 'build']);
+  });
+
+  it('can force install even when a lockfile exists', async () => {
+    const dir = path.join(tempRoot, 'force-install');
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, 'package-lock.json'), '{}\n', 'utf8');
+    const steps = await resolveProjectSteps(
+      dir,
+      { typecheck: 'tsc', build: 'tsc' },
+      {
+        deps: 'install',
+      },
+    );
+    assert.equal(steps[0], 'install');
   });
 });
 

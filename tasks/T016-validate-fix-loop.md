@@ -61,6 +61,6 @@ Real LLM fixer; Docker isolation; generator relation codegen (T017).
 ## Report
 
 - **PR:** https://github.com/Second24Life/AI-App-Factory/pull/19
-- **Summary:** Opt-in validate→fix after package; `validateProject` + TS diagnostics; deterministic `Fixer` seam; CLI `--validate` / `--max-fix-iterations`.
+- **Summary:** Temp validate-before-package restored; on-disk fix loop only with `--validate`; symlink-safe `applyPatch`; re-validate after final patch; fixer nits.
 - **Blocked by:** none
-- **Notes for orchestrator:** Default CLI path no longer runs npm install/typecheck (use `--validate`). Parallel T017 should avoid `packages/pipeline/src/fix/**` and validator.
+- **Notes for orchestrator:** After #20 lands, merge `master` into this branch and resolve `tasks/README.md` + `packages/pipeline/README.md`. Parallel T017 should avoid `packages/pipeline/src/fix/**` and validator.

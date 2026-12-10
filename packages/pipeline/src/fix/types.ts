@@ -1,3 +1,4 @@
+import type { AppPlan } from '@aaf/core';
 import type {
   Diagnostic,
   StepResult,
@@ -23,12 +24,33 @@ export type FixPatch = {
   reason: string;
 } | null;
 
+/** Prior fix-loop attempt summary for the fixer. */
+export interface FixAttempt {
+  iteration: number;
+  validation: ValidationReport;
+  fix?: {
+    applied: boolean;
+    fixerId: string;
+    reason?: string;
+    files?: string[];
+    rolledBack?: boolean;
+  };
+}
+
 /** Structured failure view passed to `Fixer.fix`. */
 export interface FixFailure {
   validation: ValidationReport;
   /** First failed step, when present. */
   failedStep?: StepResult;
   diagnostics: readonly Diagnostic[];
+  /** 1-based index of the current validation round. */
+  iteration: number;
+  /** Earlier validate(/fix) attempts in this loop. */
+  previousAttempts: readonly FixAttempt[];
+  /** Planner plan when available (from the pipeline). */
+  plan?: AppPlan;
+  /** Parsed `plan-manifest.json` from the project, when present. */
+  manifest?: unknown;
 }
 
 /**
@@ -43,12 +65,14 @@ export interface Fixer {
 export const DEFAULT_MAX_FIX_ITERATIONS = 3;
 
 export interface FixLoopOptions {
-  /** Max validate→fix rounds. Default: 3. */
+  /** Max fix patches. Default: 3 (up to N patches and N+1 validations). */
   maxIterations?: number;
   /** Fixer implementation. Default: deterministic stub. */
   fixer?: Fixer;
   /** Override validateProject options (timeouts, explicit steps, …). */
   validate?: ValidateProjectOptions;
+  /** Planner plan forwarded into `FixFailure`. */
+  plan?: AppPlan;
   /** Injected validateProject (tests). */
   validateProject?: (
     projectDir: string,
@@ -69,6 +93,7 @@ export interface FixIterationRecord {
     fixerId: string;
     reason?: string;
     files?: string[];
+    rolledBack?: boolean;
   };
 }
 

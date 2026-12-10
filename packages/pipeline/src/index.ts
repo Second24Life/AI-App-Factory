@@ -49,6 +49,7 @@ export {
 } from './fix/index.js';
 export type {
   FilePatch,
+  FixAttempt,
   FixFailure,
   Fixer,
   FixIterationRecord,

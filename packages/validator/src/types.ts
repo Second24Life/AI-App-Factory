@@ -52,11 +52,11 @@ export type StepStatus = 'passed' | 'failed' | 'skipped';
 
 /** Parsed compiler / tool diagnostic (TypeScript today). */
 export interface Diagnostic {
-  /** Project-relative path with POSIX separators. */
+  /** Project-relative path with POSIX separators; empty for fileless TS5xxx errors. */
   file: string;
   line: number;
   column: number;
-  /** e.g. `TS6133`. */
+  /** e.g. `TS2307` / `TS5023`. */
   code: string;
   message: string;
 }

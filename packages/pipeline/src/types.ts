@@ -6,11 +6,8 @@ import type { FeatureExtraction, FeatureExtractor } from './features/types.js';
 import type { Fixer, FixLoopReport } from './fix/types.js';
 import type { OutDirOptions } from './out-dir.js';
 
-/**
- * Ordered MVP stages.
- * `validate` runs only when `validateAndFix` / CLI `--validate` is enabled (after package).
- */
-export const PIPELINE_STAGES = ['intake', 'plan', 'generate', 'package', 'validate'] as const;
+/** Ordered MVP stages. Validate (temp tree) always runs before package. */
+export const PIPELINE_STAGES = ['intake', 'plan', 'generate', 'validate', 'package'] as const;
 export type PipelineStage = (typeof PIPELINE_STAGES)[number];
 
 export interface PipelineRequest {
@@ -20,9 +17,9 @@ export interface PipelineRequest {
   outDir: string;
 }
 
-/** Options for the optional post-package validate → fix loop. */
+/** Options for the optional post-package on-disk validate → fix loop (`--validate`). */
 export interface ValidateAndFixOptions {
-  /** Max fix iterations. Default: 3. */
+  /** Max fix patches. Default: 3 (up to N+1 validations). */
   maxIterations?: number;
   /** Fixer implementation. Default: deterministic stub. */
   fixer?: Fixer;
@@ -45,14 +42,13 @@ export interface PipelineOptions {
   /** Forwarded to the generator (template hooks). */
   generate?: GenerateOptions;
   /**
-   * @deprecated Prefer `validateAndFix`. Still accepted for tests that skip steps via
-   * `validate: { steps: [] }` when the legacy in-memory validate path is unused.
-   * Ignored unless `validateAndFix` is enabled (then forwarded as project validate opts).
+   * Forwarded to the pre-package temp-dir `validate(tree)`.
+   * Use `{ steps: [] }` in tests to skip the expensive install.
    */
   validate?: ValidateOptions;
   /**
-   * When true or an options object, after packaging run validate → fix on `outDir`.
-   * Default / omitted: skip validation (CLI: pass `--validate` to enable).
+   * When true or an options object, after packaging run an on-disk validate → fix loop
+   * on `outDir` (CLI `--validate`). Default temp validation still runs before package.
    */
   validateAndFix?: boolean | ValidateAndFixOptions;
   /**
@@ -77,7 +73,7 @@ export interface PipelineStageFailure {
 export interface PipelineResult {
   status: PipelineStatus;
   message: string;
-  /** Stages that ran (or would run), in order. `validate` only when enabled. */
+  /** Stages that ran (or would run), in order. */
   stages: PipelineStage[];
   /** Stages that completed via a stub / interim implementation. */
   stubStages: PipelineStage[];
@@ -86,9 +82,9 @@ export interface PipelineResult {
   plan?: AppPlan;
   /** Intake extraction (features, template, entities) when intake succeeded. */
   extraction?: FeatureExtraction;
-  /** Last validation report when `--validate` / `validateAndFix` ran. */
+  /** Pre-package temp validation (always when validate ran); last on-disk report when fix loop ran. */
   validation?: ValidationReport;
-  /** Full validate→fix iteration report when the fix loop ran. */
+  /** On-disk validate→fix iteration report when `--validate` / `validateAndFix` ran. */
   fixLoop?: FixLoopReport;
   /** `GeneratedTree.meta.generator` (`template` or `stub`) when generate ran. */
   generator?: string;

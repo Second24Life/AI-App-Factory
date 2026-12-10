@@ -28,7 +28,9 @@ aaf --prompt-file <path> [options]
 
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
 Without `--force`, packaging fails if `--out` already contains files.
-Validation does **not** run unless `--validate` is passed (keeps default generate fast).
+The pipeline always validates the generated tree in a temp directory before packaging.
+`--validate` adds an on-disk validate→fix loop after package (may leave `node_modules`,
+`dist`, and `package-lock.json` in `--out`).
 
 The CLI resolves the monorepo `templates/` directory and passes it as `generate.templateRoot`
 so generation works when invoked from the repo root or via the CLI package.

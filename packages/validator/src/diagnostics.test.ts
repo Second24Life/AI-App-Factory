@@ -35,6 +35,20 @@ describe('parseTypeScriptDiagnostics', () => {
     assert.equal(diagnostics[0]?.line, 3);
   });
 
+  it('parses fileless TS5xxx diagnostics', () => {
+    const text = "error TS5023: Unknown compiler option 'noFoo'.\n";
+    const diagnostics = parseTypeScriptDiagnostics(text);
+    assert.equal(diagnostics.length, 1);
+    assert.deepEqual(diagnostics[0], {
+      file: '',
+      line: 0,
+      column: 0,
+      code: 'TS5023',
+      message: "Unknown compiler option 'noFoo'.",
+    });
+    assert.equal(formatDiagnostic(diagnostics[0]!), "TS5023:Unknown compiler option 'noFoo'.");
+  });
+
   it('returns an empty list when there are no diagnostics', () => {
     assert.deepEqual(parseTypeScriptDiagnostics('build ok\n'), []);
     assert.deepEqual(parseTypeScriptDiagnostics(''), []);

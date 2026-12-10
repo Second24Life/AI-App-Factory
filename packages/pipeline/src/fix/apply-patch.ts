@@ -1,13 +1,18 @@
-import { mkdir, realpath, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { safeRelativePath } from '@aaf/validator';
 
 import type { FilePatch } from './types.js';
 
+const DENIED_ROOTS = new Set(['.git', 'node_modules']);
+const DENIED_FILES = new Set(['.aaf-output.json']);
+
 /**
  * Apply full-file patches under `projectDir` only.
- * Rejects paths that escape the real project root.
+ * Refuses path escape, symlinks (file or dir), and writes to `.aaf-output.json` / `.git/**` /
+ * `node_modules/**`. Uses `O_NOFOLLOW` when opening the target file.
  */
 export async function applyPatch(projectDir: string, files: readonly FilePatch[]): Promise<void> {
   const resolvedRoot = path.resolve(projectDir);
@@ -15,35 +20,109 @@ export async function applyPatch(projectDir: string, files: readonly FilePatch[]
 
   for (const file of files) {
     const rel = safeRelativePath(file.path);
-    const target = path.join(realRoot, ...rel.split('/'));
-    const realParent = await realpath(path.dirname(target)).catch(async () => {
-      // Parent may not exist yet — create under the project root after checking escape.
-      const parentRel = path.dirname(rel);
-      if (parentRel === '.') return realRoot;
-      const parentAbs = path.join(realRoot, ...parentRel.split('/'));
-      await mkdir(parentAbs, { recursive: true });
-      return realpath(parentAbs);
-    });
+    assertAllowedRelativePath(rel);
+    const target = await resolveWritableTarget(realRoot, rel);
+    await writeNoFollow(target, file.content);
+  }
+}
 
-    if (!isInsideOrEqual(realRoot, realParent) && realParent !== realRoot) {
-      throw new Error(`Refusing to write outside project dir: ${rel}`);
+export function assertAllowedRelativePath(rel: string): void {
+  const normalized = rel.replaceAll('\\', '/');
+  const segments = normalized.split('/');
+  if (DENIED_FILES.has(segments[segments.length - 1] ?? '')) {
+    throw new Error(`Refusing to write denied path: ${normalized}`);
+  }
+  if (segments.some((segment) => DENIED_ROOTS.has(segment))) {
+    throw new Error(`Refusing to write denied path: ${normalized}`);
+  }
+}
+
+/**
+ * Walk `rel` under `realRoot`, refusing any symlink along the way.
+ * Returns the absolute path of the file to create/overwrite (never through a symlink).
+ */
+export async function resolveWritableTarget(realRoot: string, rel: string): Promise<string> {
+  const parts = rel.replaceAll('\\', '/').split('/');
+  let current = realRoot;
+
+  for (let i = 0; i < parts.length; i += 1) {
+    const part = parts[i]!;
+    const next = path.join(current, part);
+    const isLast = i === parts.length - 1;
+
+    let info;
+    try {
+      info = await lstat(next);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT') throw error;
+      // Missing prefix: create parents under the verified real directory, then join the rest.
+      if (!isLast) {
+        await mkdir(next, { recursive: true });
+        const realNext = await realpath(next);
+        if (!isInsideOrEqual(realRoot, realNext)) {
+          throw new Error(`Refusing to write outside project dir: ${rel}`);
+        }
+        current = realNext;
+        continue;
+      }
+      await mkdir(path.dirname(next), { recursive: true });
+      const parentReal = await realpath(path.dirname(next));
+      if (!isInsideOrEqual(realRoot, parentReal)) {
+        throw new Error(`Refusing to write outside project dir: ${rel}`);
+      }
+      return path.join(parentReal, part);
     }
 
-    // Ensure the final file path stays under realRoot even after mkdir.
-    const finalTarget = path.join(realParent, path.basename(rel));
-    const finalResolved = path.resolve(finalTarget);
-    if (!isInsideOrEqual(realRoot, path.dirname(finalResolved))) {
-      throw new Error(`Refusing to write outside project dir: ${rel}`);
-    }
-    if (
-      path.relative(realRoot, finalResolved).startsWith('..') ||
-      path.isAbsolute(path.relative(realRoot, finalResolved))
-    ) {
-      throw new Error(`Refusing to write outside project dir: ${rel}`);
+    if (info.isSymbolicLink()) {
+      throw new Error(`Refusing to write through symlink: ${rel}`);
     }
 
-    await mkdir(path.dirname(finalTarget), { recursive: true });
-    await writeFile(finalTarget, file.content, 'utf8');
+    if (!isLast) {
+      if (!info.isDirectory()) {
+        throw new Error(`Refusing to write: path component is not a directory (${rel})`);
+      }
+      const realNext = await realpath(next);
+      if (!isInsideOrEqual(realRoot, realNext)) {
+        throw new Error(`Refusing to write outside project dir: ${rel}`);
+      }
+      current = realNext;
+      continue;
+    }
+
+    // Existing non-symlink file — overwrite in place (still under realRoot).
+    if (!info.isFile()) {
+      throw new Error(`Refusing to write: target is not a regular file (${rel})`);
+    }
+    const parentReal = await realpath(path.dirname(next));
+    if (!isInsideOrEqual(realRoot, parentReal)) {
+      throw new Error(`Refusing to write outside project dir: ${rel}`);
+    }
+    return path.join(parentReal, part);
+  }
+
+  throw new Error(`Refusing to write empty path`);
+}
+
+async function writeNoFollow(target: string, content: string): Promise<void> {
+  // O_NOFOLLOW: fail if the path is a symlink (Linux/macOS). Combined with the lstat walk above.
+  const flags =
+    constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW ?? 0);
+
+  let handle;
+  try {
+    handle = await open(target, flags);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'ELOOP' || code === 'EMLINK') {
+      throw new Error(`Refusing to write through symlink: ${path.basename(target)}`);
+    }
+    throw error;
+  }
+  try {
+    await handle.writeFile(content, 'utf8');
+  } finally {
+    await handle.close();
   }
 }
 
