@@ -1,5 +1,6 @@
 import type { AppPlan, PlanEntity, PlanField, PlanFieldType } from '@aaf/core';
 
+import type { KnownTemplateId } from '../templates/ids.js';
 import {
   toCamelIdentifier,
   toPascalIdentifier,
@@ -13,6 +14,17 @@ import type {
   CodegenField,
   CodegenFieldType,
 } from './types.js';
+
+/** Options that describe what this generate run actually emits. */
+export interface BuildCodegenContractOptions {
+  /** Template being written in this run (`node-api` | `vite-react`). */
+  templateId?: KnownTemplateId;
+  /**
+   * True when a `node-api` tree is emitted alongside a `vite-react` tree.
+   * Single-template vite runs leave this false so the UI defaults to mock.
+   */
+  apiCompanion?: boolean;
+}
 
 const DEFAULT_FIELDS: ReadonlyArray<{ name: string; type: PlanFieldType; required: boolean }> = [
   { name: 'id', type: 'id', required: true },
@@ -34,10 +46,17 @@ const COMMENT_DEFAULT_FIELDS: ReadonlyArray<{
  * Build a deterministic codegen contract from an `AppPlan`.
  * Empty entity fields get id / title / createdAt defaults (Comment → body).
  * Capability modules (`kind: 'feature'`) become TODOs — never fake entities.
+ *
+ * `hasApi` means an **API companion is actually emitted** (this run is `node-api`,
+ * or `apiCompanion` was set for a dual vite+api emit) — not merely
+ * `plan.stack.httpFramework !== null` (intake sets `api:true` whenever entities exist).
  */
-export function buildCodegenContract(plan: AppPlan): CodegenContract {
+export function buildCodegenContract(
+  plan: AppPlan,
+  options: BuildCodegenContractOptions = {},
+): CodegenContract {
   const hasAuth = plan.modules.some((module) => module.kind === 'auth');
-  const hasApi = plan.stack.httpFramework !== null;
+  const hasApi = resolveHasApiCompanion(options);
   const hasUi = plan.stack.uiFramework !== null;
 
   const crudNames = new Set(
@@ -62,6 +81,16 @@ export function buildCodegenContract(plan: AppPlan): CodegenContract {
     }));
 
   return { crudEntities, hasAuth, hasApi, hasUi, featureTodos };
+}
+
+/**
+ * API client / remote defaults only when a node-api output exists in this generation.
+ * A vite-react-only tree stays mock even if the plan’s HTTP stack is non-null.
+ */
+function resolveHasApiCompanion(options: BuildCodegenContractOptions): boolean {
+  if (options.apiCompanion === true) return true;
+  if (options.templateId === 'node-api') return true;
+  return false;
 }
 
 function toCodegenEntity(

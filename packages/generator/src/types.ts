@@ -19,6 +19,12 @@ export interface GenerateOptions {
    * Force the deterministic stub tree even when a known template id is available.
    */
   forceStub?: boolean;
+  /**
+   * When generating `vite-react`, set true if a `node-api` tree is also emitted
+   * (API companion). Enables relative `/api` + Vite proxy by default.
+   * Vite-only runs leave this unset → mock store by default.
+   */
+  apiCompanion?: boolean;
 }
 
 /**

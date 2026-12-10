@@ -134,12 +134,14 @@ function renderDataModule(entity: CodegenEntity, contract: CodegenContract): str
     contract.hasApi
       ? [
           `  const base = (import.meta.env.VITE_API_BASE as string | undefined)?.trim().toLowerCase();`,
-          `  // API companion in the plan → relative /api (Vite proxy) by default.`,
+          `  // node-api companion emitted → relative /api (Vite proxy) by default.`,
           `  // VITE_API_BASE=mock forces the local store; absolute URL uses CORS.`,
           `  return base !== 'mock';`,
         ].join('\n')
-      : `  // No API companion (vite-react only) → always mock so \`npm run dev\` works offline.`,
-    `  return false;`,
+      : [
+          `  // vite-react only (no node-api companion) → always mock so \`npm run dev\` works offline.`,
+          `  return false;`,
+        ].join('\n'),
     `}`,
     '',
     `export async function list${entity.name}(): Promise<${entity.name}[]> {`,
@@ -934,8 +936,8 @@ export function enhanceViteReactReadme(readme: string, contract: CodegenContract
   const lines = ['## Data layer', ''];
   if (contract.hasApi) {
     lines.push(
-      'This plan includes an API companion: pages use `src/api/client.ts` with a **relative**',
-      '`/api/...` base by default (Vite proxies to `VITE_API_PROXY_TARGET`, default',
+      'A **node-api companion** was emitted with this UI: pages use `src/api/client.ts` with a',
+      '**relative** `/api/...` base by default (Vite proxies to `VITE_API_PROXY_TARGET`, default',
       '`http://localhost:3000`).',
       '',
       '- **Unset / empty `VITE_API_BASE`:** relative `/api` via the dev proxy.',
@@ -948,8 +950,9 @@ export function enhanceViteReactReadme(readme: string, contract: CodegenContract
     );
   } else {
     lines.push(
-      'UI-only plan (no API companion): pages use the local mock store under `src/mock/`',
-      'so `npm run dev` works out of the box. There is no generated API client.',
+      '**vite-react only** (no node-api companion in this output): pages use the local mock store',
+      'under `src/mock/` so `npm run dev` works out of the box without anything on `:3000`.',
+      'Re-generate with an API companion (or pass `apiCompanion`) for relative `/api` + proxy.',
       '',
     );
   }

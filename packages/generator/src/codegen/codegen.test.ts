@@ -58,14 +58,26 @@ describe('identifiers', () => {
 describe('buildCodegenContract', () => {
   it('maps CRUD entities and auth; records feature TODOs', async () => {
     const plan = await planFrom(['User login', 'Manage posts', 'File upload', 'Search']);
-    const contract = buildCodegenContract(plan);
+    const contract = buildCodegenContract(plan, { templateId: 'node-api' });
     assert.equal(contract.hasAuth, true);
+    assert.equal(contract.hasApi, true);
     assert.ok(contract.crudEntities.some((entity) => entity.name === 'Post'));
     assert.ok(!contract.crudEntities.some((entity) => entity.name === 'User'));
     assert.ok(contract.featureTodos.some((todo) => todo.id === 'file-upload'));
     assert.ok(
       contract.featureTodos.some((todo) => /search/i.test(todo.id) || /search/i.test(todo.title)),
     );
+  });
+
+  it('hasApi is false for vite-react alone even when httpFramework is set', async () => {
+    const plan = await planFrom(['Manage posts'], { api: true, ui: true });
+    assert.notEqual(plan.stack.httpFramework, null);
+    assert.equal(buildCodegenContract(plan, { templateId: 'vite-react' }).hasApi, false);
+    assert.equal(
+      buildCodegenContract(plan, { templateId: 'vite-react', apiCompanion: true }).hasApi,
+      true,
+    );
+    assert.equal(buildCodegenContract(plan, { templateId: 'node-api' }).hasApi, true);
   });
 
   it('fills default fields when entity.fields is empty', () => {
@@ -263,36 +275,61 @@ describe('node-api codegen', () => {
 });
 
 describe('vite-react codegen', () => {
-  it('emits pages, auth stub, and API client when api is true', async () => {
-    const plan = await planFrom(['User login', 'Manage todos'], {
+  it('vite-only with entities (api:true in plan) still defaults to mock — no remote client', async () => {
+    const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {
       api: true,
       ui: true,
     });
+    assert.notEqual(plan.stack.httpFramework, null);
+    const contract = buildCodegenContract(plan, { templateId: 'vite-react' });
+    assert.equal(contract.hasApi, false);
+
     const tree = await generate(
       { ...plan, templateId: 'vite-react' },
       { templateRoot: templatesRoot, templateId: 'vite-react' },
     );
 
-    assert.ok(tree.files['src/models/todos.ts']);
-    assert.ok(tree.files['src/pages/TodoListPage.tsx']);
-    assert.ok(tree.files['src/pages/TodoFormPage.tsx']);
+    assert.ok(tree.files['src/models/posts.ts']);
+    assert.ok(tree.files['src/pages/PostListPage.tsx']);
     assert.ok(tree.files['src/pages/LoginPage.tsx']);
     assert.ok(tree.files['src/auth/session.ts']);
-    assert.ok(tree.files['src/api/client.ts']);
-    assert.ok(tree.files['src/data/todos.ts']);
-    assert.match(tree.files['src/App.tsx'] ?? '', /TodoListPage/);
-    assert.match(tree.files['src/api/client.ts'] ?? '', /listTodo/);
-    assert.match(tree.files['src/api/client.ts'] ?? '', /TodoInput/);
-    assert.match(tree.files['src/data/todos.ts'] ?? '', /VITE_API_BASE/);
-    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE/);
-    assert.match(tree.files['src/pages/TodoFormPage.tsx'] ?? '', /blankTodoInput/);
-    assert.deepEqual(
-      await generate(
-        { ...plan, templateId: 'vite-react' },
-        { templateRoot: templatesRoot, templateId: 'vite-react' },
-      ).then((t) => t.files),
-      tree.files,
+    assert.equal(tree.files['src/api/client.ts'], undefined);
+    assert.doesNotMatch(tree.files['vite.config.ts'] ?? '', /proxy/);
+    const data = tree.files['src/data/posts.ts'] ?? '';
+    assert.match(data, /return false;/);
+    assert.doesNotMatch(data, /base !== 'mock'/);
+    assert.match(tree.files['src/pages/LoginPage.tsx'] ?? '', /stubLogin/);
+    assert.doesNotMatch(tree.files['src/pages/LoginPage.tsx'] ?? '', /api\.login/);
+    assert.match(tree.files['README.md'] ?? '', /vite-react only/);
+    assert.match(tree.files['src/pages/PostFormPage.tsx'] ?? '', /blankPostInput/);
+  });
+
+  it('vite + apiCompanion emits client and defaults to relative /api proxy', async () => {
+    const plan = await planFrom(['User login', 'Manage todos'], {
+      api: true,
+      ui: true,
+    });
+    const contract = buildCodegenContract(plan, {
+      templateId: 'vite-react',
+      apiCompanion: true,
+    });
+    assert.equal(contract.hasApi, true);
+
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react', apiCompanion: true },
     );
+
+    assert.ok(tree.files['src/api/client.ts']);
+    assert.match(tree.files['src/api/client.ts'] ?? '', /listTodo/);
+    assert.match(tree.files['src/data/todos.ts'] ?? '', /base !== 'mock'/);
+    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
+    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
+    assert.match(login, /api\.login/);
+    assert.match(login, /mode !== 'mock'/);
+    assert.match(login, /apiErrorMessage/);
+    assert.match(tree.files['README.md'] ?? '', /node-api companion/);
+    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE=mock/);
   });
 
   it('records feature TODOs without inventing entities', async () => {
@@ -310,39 +347,8 @@ describe('vite-react codegen', () => {
     assert.equal(tree.files['src/pages/LoginPage.tsx'], undefined);
   });
 
-  it('LoginPage uses api by default; mock only when VITE_API_BASE=mock', async () => {
-    const plan = await planFrom(['User login', 'Manage todos'], { api: true, ui: true });
-    const tree = await generate(
-      { ...plan, templateId: 'vite-react' },
-      { templateRoot: templatesRoot, templateId: 'vite-react' },
-    );
-    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
-    assert.match(login, /import \* as api from '\.\.\/api\/client'/);
-    assert.match(login, /VITE_API_BASE/);
-    assert.match(login, /mode !== 'mock'/);
-    assert.match(login, /api\.register/);
-    assert.match(login, /api\.login/);
-    assert.match(login, /isAlreadyRegisteredError/);
-    assert.match(login, /apiErrorMessage/);
-    assert.match(login, /saveSession\(session\)/);
-    assert.match(login, /stubLogin/);
-    assert.match(tree.files['src/auth/session.ts'] ?? '', /export function stubLogin/);
-    const client = tree.files['src/api/client.ts'] ?? '';
-    assert.match(client, /class ApiError/);
-    assert.match(client, /status === 409/);
-    assert.match(client, /function resolveApiBase/);
-    assert.match(client, /apiErrorMessage/);
-    assert.match(client, /parsed\.error/);
-    const data = tree.files['src/data/todos.ts'] ?? '';
-    assert.match(data, /base !== 'mock'/);
-    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
-    assert.match(tree.files['vite.config.ts'] ?? '', /proxy/);
-    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE=mock/);
-    assert.match(tree.files['README.md'] ?? '', /VITE_API_PROXY_TARGET/);
-  });
-
-  it('LoginPage stays on stubLogin when api surface is off', async () => {
-    const plan = await planFrom(['User login'], { api: false, ui: true });
+  it('LoginPage stays on stubLogin when vite-only (even with auth)', async () => {
+    const plan = await planFrom(['User login'], { api: true, ui: true });
     const tree = await generate(
       { ...plan, templateId: 'vite-react' },
       { templateRoot: templatesRoot, templateId: 'vite-react' },
@@ -353,30 +359,22 @@ describe('vite-react codegen', () => {
     assert.equal(tree.files['src/api/client.ts'], undefined);
   });
 
-  it('vite-react without API companion defaults to mock (no client / always-local data)', async () => {
-    const plan = await planFrom(['Manage notes'], { api: false, ui: true });
-    const tree = await generate(
-      { ...plan, templateId: 'vite-react' },
-      { templateRoot: templatesRoot, templateId: 'vite-react' },
-    );
-    assert.equal(tree.files['src/api/client.ts'], undefined);
-    assert.doesNotMatch(tree.files['vite.config.ts'] ?? '', /proxy/);
-    const data = tree.files['src/data/notes.ts'] ?? '';
-    assert.match(data, /return false;/);
-    assert.match(data, /No API companion/);
-    assert.match(tree.files['README.md'] ?? '', /UI-only plan/);
-    assert.match(tree.files['README.md'] ?? '', /mock store/);
-  });
-
-  it('vite-react with API companion defaults to remote proxy unless VITE_API_BASE=mock', async () => {
+  it('useRemoteApi has no unreachable return after mock/companion branches', async () => {
     const plan = await planFrom(['Manage notes'], { api: true, ui: true });
-    const tree = await generate(
+    const alone = await generate(
       { ...plan, templateId: 'vite-react' },
       { templateRoot: templatesRoot, templateId: 'vite-react' },
     );
-    assert.ok(tree.files['src/api/client.ts']);
-    assert.match(tree.files['src/data/notes.ts'] ?? '', /base !== 'mock'/);
-    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
-    assert.match(tree.files['README.md'] ?? '', /API companion/);
+    const aloneData = alone.files['src/data/notes.ts'] ?? '';
+    assert.match(aloneData, /return false;/);
+    assert.doesNotMatch(aloneData, /return base !== 'mock';\s*return false/);
+
+    const withApi = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react', apiCompanion: true },
+    );
+    const withData = withApi.files['src/data/notes.ts'] ?? '';
+    assert.match(withData, /return base !== 'mock';/);
+    assert.doesNotMatch(withData, /return base !== 'mock';\s*return false/);
   });
 });

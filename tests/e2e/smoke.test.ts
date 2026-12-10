@@ -189,16 +189,15 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     await access(path.join(outDir, 'src', 'models', 'posts.ts'));
     await access(path.join(outDir, 'src', 'pages', 'PostListPage.tsx'));
     await access(path.join(outDir, 'src', 'pages', 'LoginPage.tsx'));
-    await access(path.join(outDir, 'src', 'api', 'client.ts'));
 
     const model = await readFile(path.join(outDir, 'src', 'models', 'posts.ts'), 'utf8');
     assert.match(model, /export interface Post/);
     const app = await readFile(path.join(outDir, 'src', 'App.tsx'), 'utf8');
     assert.match(app, /PostListPage/);
-    const client = await readFile(path.join(outDir, 'src', 'api', 'client.ts'), 'utf8');
-    assert.match(client, /createPost\(body: PostInput\)/);
+    // vite-only emit → mock by default (no API companion / no client)
+    await assert.rejects(() => access(path.join(outDir, 'src', 'api', 'client.ts')));
     const data = await readFile(path.join(outDir, 'src', 'data', 'posts.ts'), 'utf8');
-    assert.match(data, /VITE_API_BASE/);
+    assert.match(data, /return false;/);
   });
 
   it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
