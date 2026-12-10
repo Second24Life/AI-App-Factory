@@ -20,7 +20,8 @@
     "test:root": "node --import tsx --test \"src/**/*.test.ts\"",
     "test:workspaces": "npm test --workspaces --if-present",
     "test:e2e": "node --import tsx --test \"tests/e2e/**/*.test.ts\"",
-    "ci": "npm run format:check && npm run lint && npm run typecheck && npm test"
+    "golden": "node --import tsx scripts/golden.ts",
+    "ci": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run golden -- --provider fake"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

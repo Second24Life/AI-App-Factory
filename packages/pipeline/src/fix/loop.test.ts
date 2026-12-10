@@ -165,6 +165,46 @@ describe('runValidateFixLoop', () => {
     assert.equal(result.iterations.length, 3);
   });
 
+  it('runs one escalate fixer after maxIterations when escalate is set', async () => {
+    let validateCalls = 0;
+    const fixerIds: string[] = [];
+    const fixer: Fixer = {
+      id: 'base',
+      fix() {
+        fixerIds.push('base');
+        return { reason: 'base', files: [{ path: 'a.ts', content: '1' }] };
+      },
+    };
+    const escalateFixer: Fixer = {
+      id: 'escalate',
+      fix() {
+        fixerIds.push('escalate');
+        return { reason: 'escalate', files: [{ path: 'b.ts', content: '2' }] };
+      },
+    };
+
+    const result = await runValidateFixLoop('/tmp/project', {
+      maxIterations: 1,
+      fixer,
+      escalate: true,
+      escalateFixer,
+      validateProject: async () => {
+        validateCalls += 1;
+        if (validateCalls <= 2) {
+          return report(false, [step({ id: 'typecheck', status: 'failed' })]);
+        }
+        return report(true, [step({ id: 'typecheck', status: 'passed' })]);
+      },
+      readProjectFiles: emptyFiles,
+      applyPatch: noopApply,
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(fixerIds, ['base', 'escalate']);
+    assert.equal(result.iterations[0]?.fix?.fixerId, 'base');
+    assert.equal(result.iterations[1]?.fix?.fixerId, 'escalate');
+  });
+
   it('stops when the fixer returns null', async () => {
     let validateCalls = 0;
     const fixer: Fixer = {

@@ -69,6 +69,13 @@ export interface FixLoopOptions {
   maxIterations?: number;
   /** Fixer implementation. Default: deterministic stub. */
   fixer?: Fixer;
+  /**
+   * When true, after `maxIterations` patches still fail, run **one** extra fix
+   * attempt with `escalateFixer` (Opus / larger local model). Default false.
+   */
+  escalate?: boolean;
+  /** Fixer used only for the post-exhaustion escalate attempt. */
+  escalateFixer?: Fixer;
   /** Override validateProject options (timeouts, explicit steps, …). */
   validate?: ValidateProjectOptions;
   /** Planner plan forwarded into `FixFailure`. */

@@ -42,6 +42,7 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T015](./T015-polish-codegen-intake.md) | Polish codegen + intake leftovers (T013/T014) | Cursor | T013, T014 | done |
 | [T016](./T016-validate-fix-loop.md) | Generate → validate → fix loop | Cursor | T015 | review |
 | [T017](./T017-entity-relations.md) | Entity relations in intake and codegen | Cursor | T015 | done |
+| [T018](./T018-llm-providers.md) | Real LLM providers behind a flag | Cursor | T016, T017 | review |
 
 \*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.
 
@@ -52,4 +53,5 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 - **T011 ∥ T012:** T011 owns `packages/generator` + `templates/`; T012 owns pipeline outDir/`--force` cleanup — do not cross.  
 - **T013 ∥ T014:** landed; T015 polishes both (Login remote token, sample create bodies, Comment slang/negation/`body`).  
 - **T016 ∥ T017:** T016 owns validator + pipeline fix-loop + CLI `--validate`; T017 owns intake/catalog + plan schema + generator relation codegen / templates — do not cross into each other’s paths (no T016 edits under `packages/generator/src/codegen/*` / `templates/`; no T017 edits of CLI flags / validator / `packages/pipeline/src/fix/**`).  
+- **T018:** owns new `packages/llm`, CLI LLM flags, intake LLM extractor, LLM fixer, golden harness — do not edit generator templates.  
 - Do not touch another task’s `owns:` paths.

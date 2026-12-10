@@ -46,6 +46,7 @@ function fakeIo(overrides: Partial<CliIo> = {}) {
       throw new Error('ENOENT');
     },
     runPipeline: async () => stubResult(),
+    skipEnvFile: true,
     ...overrides,
   };
   return { io, stdout: () => out.join(''), stderr: () => err.join('') };
@@ -253,6 +254,32 @@ describe('runCli', () => {
       validateAndFix?: { maxIterations?: number };
     };
     assert.deepEqual(opts.validateAndFix, { maxIterations: 4 });
+  });
+
+  it('wires fake LLM into intake/planner/fixer when --llm fake --validate', async () => {
+    let seenOptions: unknown;
+    const t = fakeIo({
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
+      runPipeline: async (_request, options) => {
+        seenOptions = options;
+        return stubResult({ status: 'ok', message: 'ok', stubStages: [] });
+      },
+    });
+    await runCli(['idea', '--llm', 'fake', '--validate', '--escalate'], t.io);
+    const opts = seenOptions as {
+      llm?: { name: string };
+      featureExtractor?: { kind: string };
+      validateAndFix?: {
+        fixer?: { id: string };
+        escalate?: boolean;
+        escalateFixer?: { id: string };
+      };
+    };
+    assert.ok(opts.llm?.name.startsWith('fake:'));
+    assert.equal(opts.featureExtractor?.kind, 'llm');
+    assert.equal(opts.validateAndFix?.fixer?.id, 'llm');
+    assert.equal(opts.validateAndFix?.escalate, true);
+    assert.equal(opts.validateAndFix?.escalateFixer?.id, 'llm-escalate');
   });
 
   it('does not enable validateAndFix by default', async () => {

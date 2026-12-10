@@ -99,6 +99,10 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
             ? { maxIterations: validateAndFix.maxIterations }
             : {}),
           ...(validateAndFix.fixer !== undefined ? { fixer: validateAndFix.fixer } : {}),
+          ...(validateAndFix.escalate !== undefined ? { escalate: validateAndFix.escalate } : {}),
+          ...(validateAndFix.escalateFixer !== undefined
+            ? { escalateFixer: validateAndFix.escalateFixer }
+            : {}),
           validate: {
             ...pickProjectValidateOptions(options.validate),
             ...(validateAndFix.validate ?? {}),
@@ -253,6 +257,7 @@ function resolveFeatureExtractor(options: PipelineOptions) {
     return createFeatureExtractor({ mode: 'rules' });
   }
   if (choice === 'llm') {
+    // Offline seam unless the CLI injected a concrete FeatureExtractor instance.
     return createFeatureExtractor({ mode: 'llm' });
   }
   return choice;

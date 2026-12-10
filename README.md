@@ -91,6 +91,47 @@ More: [scripts/README.md](./scripts/README.md).
 
 See [docs/architecture-mvp.md](./docs/architecture-mvp.md) for rationale and open decisions.
 
+## LLM providers (optional)
+
+By default the factory is **fully offline**: deterministic intake rules, heuristic planner, and (with `--validate`) the deterministic fixer. Packaged output without `--llm` stays identical to previous releases.
+
+Enable a provider with CLI `--llm` or env `AAF_LLM_PROVIDER` (`fake` | `anthropic` | `openai-compatible`). Copy [`.env.example`](./.env.example) to `.env` (gitignored). **`.env` is not auto-loaded** — opt in with `AAF_LOAD_DOTENV=1` or `--env-file .env` (real env / CLI flags always win).
+
+### Anthropic
+
+```bash
+cp .env.example .env
+# set ANTHROPIC_API_KEY=sk-ant-...
+export AAF_LOAD_DOTENV=1   # or: --env-file .env
+npx aaf --prompt "блог: посты и комментарии" --llm anthropic --out ./out-blog --validate
+```
+
+Role defaults: intake `claude-haiku-5-5`, codegen/fix `claude-sonnet-5-5`, escalate `claude-opus-5-5` (only with `--validate --escalate` after the fix loop exhausts). Override via `AAF_LLM_MODEL_*`. In GitHub Actions, store the key as secret `ANTHROPIC_API_KEY` (never commit it).
+
+### Local Ollama (e.g. RTX 3080 Ti 12GB)
+
+```bash
+ollama pull qwen2.5-coder:14b   # prefer Q4_K_M quant for 12GB VRAM
+npx aaf --prompt "A todo list API" \
+  --llm openai-compatible \
+  --llm-base-url http://localhost:11434/v1 \
+  --out ./out-todo
+```
+
+The base URL must include `/v1` (Ollama’s OpenAI-compatible root). The client appends `/chat/completions` once — do not pass `.../v1/v1`.
+
+Optional larger escalate model: `qwen3-coder:30b-a3b` (may need more VRAM / offload).
+
+### Golden prompts
+
+```bash
+npm run golden -- --provider fake
+npm run golden -- --provider anthropic --model claude-haiku-5-5
+npm run golden -- --provider openai-compatible --model qwen2.5-coder:14b
+```
+
+Reports land in `.aaf-golden/` (gitignored). CI runs golden against **fake only**.
+
 ## License
 
 MIT — see [LICENSE](./LICENSE).

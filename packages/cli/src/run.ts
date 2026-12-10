@@ -2,6 +2,16 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
+  asLlmPort,
+  createLlmProvider,
+  loadLlmConfig,
+  type LlmConfig,
+  type LlmProvider,
+  type LlmProviderId,
+} from '@aaf/llm';
+import {
+  createFeatureExtractor,
+  createLlmFixer,
   runPipeline as defaultRunPipeline,
   toFixLoopJson,
   tryResolveDefaultTemplateRoot,
@@ -12,6 +22,7 @@ import {
 
 import { parseCliArgs, type PromptSource } from './args.js';
 import { helpText } from './help.js';
+import { loadEnvFile, shouldLoadDotEnv } from './load-env.js';
 import { CLI_NAME, CLI_VERSION } from './version.js';
 
 export const EXIT_OK = 0;
@@ -30,6 +41,8 @@ export interface CliIo {
   cwd: string;
   readTextFile: (filePath: string) => Promise<string>;
   runPipeline: RunPipeline;
+  /** Skip loading `.env` (tests). */
+  skipEnvFile?: boolean;
 }
 
 /** Compact validation summary embedded in `--json` output. */
@@ -111,6 +124,11 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       return fail(io, args.json, 'usage_error', args.message, EXIT_USAGE_ERROR);
   }
 
+  // Opt-in only: cwd `.env` must not silently redirect LLM traffic.
+  if (!io.skipEnvFile && shouldLoadDotEnv(process.env, args.envFile)) {
+    loadEnvFile(io.cwd, args.envFile ?? '.env');
+  }
+
   let prompt: string;
   try {
     prompt = await resolvePrompt(args.prompt, io);
@@ -122,11 +140,20 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
   }
 
   const outDir = path.resolve(io.cwd, args.outDir);
-  const pipelineOptions = buildPipelineOptions(io.cwd, {
-    force: args.force,
-    validate: args.validate,
-    maxFixIterations: args.maxFixIterations,
-  });
+
+  let pipelineOptions: PipelineOptions;
+  try {
+    pipelineOptions = buildPipelineOptions(io.cwd, {
+      force: args.force,
+      validate: args.validate,
+      maxFixIterations: args.maxFixIterations,
+      ...(args.llm !== undefined ? { llm: args.llm } : {}),
+      ...(args.llmBaseUrl !== undefined ? { llmBaseUrl: args.llmBaseUrl } : {}),
+      escalate: args.escalate,
+    });
+  } catch (error) {
+    return fail(io, args.json, 'usage_error', errorMessage(error), EXIT_USAGE_ERROR);
+  }
 
   let result: PipelineResult;
   try {
@@ -204,7 +231,14 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
 
 function buildPipelineOptions(
   cwd: string,
-  flags: { force: boolean; validate: boolean; maxFixIterations: number },
+  flags: {
+    force: boolean;
+    validate: boolean;
+    maxFixIterations: number;
+    llm?: LlmProviderId;
+    llmBaseUrl?: string;
+    escalate: boolean;
+  },
 ): PipelineOptions {
   const options: PipelineOptions = {};
   if (flags.force) options.overwrite = true;
@@ -212,10 +246,59 @@ function buildPipelineOptions(
   if (templateRoot !== undefined) {
     options.generate = { templateRoot };
   }
+
+  const llmBundle = resolveLlm(flags.llm, flags.llmBaseUrl);
+
   if (flags.validate) {
-    options.validateAndFix = { maxIterations: flags.maxFixIterations };
+    const validateAndFix: NonNullable<PipelineOptions['validateAndFix']> = {
+      maxIterations: flags.maxFixIterations,
+    };
+    if (llmBundle !== undefined) {
+      validateAndFix.fixer = createLlmFixer({
+        provider: llmBundle.provider,
+        config: llmBundle.config,
+        role: 'fix',
+      });
+      if (flags.escalate) {
+        validateAndFix.escalate = true;
+        validateAndFix.escalateFixer = createLlmFixer({
+          provider: llmBundle.provider,
+          config: llmBundle.config,
+          role: 'escalate',
+        });
+      }
+    }
+    options.validateAndFix = validateAndFix;
+  } else if (flags.escalate) {
+    throw new Error('--escalate requires --validate.');
   }
+
+  if (llmBundle !== undefined) {
+    options.llm = asLlmPort({
+      provider: llmBundle.provider,
+      config: llmBundle.config,
+      role: 'codegen',
+    });
+    options.featureExtractor = createFeatureExtractor({
+      mode: 'llm',
+      provider: llmBundle.provider,
+      config: llmBundle.config,
+    });
+  }
+
   return options;
+}
+
+function resolveLlm(
+  cliProvider: LlmProviderId | undefined,
+  cliBaseUrl: string | undefined,
+): { provider: LlmProvider; config: LlmConfig } | undefined {
+  const config = loadLlmConfig({
+    ...(cliProvider !== undefined ? { provider: cliProvider } : {}),
+    ...(cliBaseUrl !== undefined ? { baseUrl: cliBaseUrl } : {}),
+  });
+  if (config === undefined) return undefined;
+  return { provider: createLlmProvider({ config }), config };
 }
 
 async function resolvePrompt(source: PromptSource, io: CliIo): Promise<string> {
