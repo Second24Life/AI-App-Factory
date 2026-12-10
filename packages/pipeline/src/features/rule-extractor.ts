@@ -249,11 +249,39 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
         return true;
       }
 
-      // After a comma: only genitive catalog forms stay negated.
-      if (ruCase === 'genitive') return true;
+      // After a comma: genitive continues only as a direct list item
+      // (right after «,» or «и»/«или», bridges only) — not «список постов».
+      if (ruCase === 'genitive' && isDirectRuListContinuation(betweenText)) return true;
       continue;
     }
   }
+  return false;
+}
+
+/**
+ * After a comma under «без»/«нет», the match is a continued list item only when
+ * it sits directly after the last comma or after «и»/«или» (bridge words only).
+ * So «без лайков, комментариев и поиска» stays negated, but
+ * «без авторизации, список постов» does not.
+ */
+function isDirectRuListContinuation(betweenText: string): boolean {
+  const lastComma = betweenText.lastIndexOf(',');
+  const afterComma = lastComma === -1 ? betweenText : betweenText.slice(lastComma + 1);
+  const words = (afterComma.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.toLowerCase());
+
+  // «, комментариев» — nothing (or only bridges) between comma and match
+  if (words.every((word) => NEGATION_BRIDGES.has(word))) return true;
+
+  // «, комментариев и поиска» — match immediately after last и/или
+  let lastConj = -1;
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === 'и' || words[i] === 'или' || words[i] === 'либо') lastConj = i;
+  }
+  if (lastConj >= 0) {
+    const afterConj = words.slice(lastConj + 1);
+    if (afterConj.every((word) => NEGATION_BRIDGES.has(word))) return true;
+  }
+
   return false;
 }
 

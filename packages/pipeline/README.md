@@ -89,9 +89,10 @@ Negation (`matchesUnnegated`) is shared by all entity/capability rules:
 - Post: «комментариев нет», «комментарии не нужны»
 - Hard scope ends: `.` / `!` / `?` / `;`, or «но» / `but` / «с» / `with`
 - Soft commas:
-  - **RU:** after «без»/«нет», a comma continues the span only for **genitive** catalog
-    forms (`ruCase: 'genitive'`); a **nominative** item ends it
-    («без авторизации, посты» → posts present; «без лайков, комментариев» → still negated)
+  - **RU:** after «без»/«нет», a comma continues only for a **genitive** that sits
+    directly after `,` or `и`/`или` (bridges only). Nominative ends the span;
+    dependent genitives like «список постов» / «много комментариев» do **not** stay negated
+    («без лайков, комментариев и поиска» → all off; «без авторизации, список постов» → Post)
   - **EN:** after `no`/`without`, continue across `and`/`or`/`nor`; a comma ends the span
     (`no search, posts and comments` → search off, posts/comments on)
 

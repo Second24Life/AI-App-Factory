@@ -133,8 +133,9 @@ function renderDataModule(entity: CodegenEntity, contract: CodegenContract): str
     `function useRemoteApi(): boolean {`,
     contract.hasApi
       ? [
-          `  const base = import.meta.env.VITE_API_BASE;`,
-          `  return typeof base === 'string' && base.trim() !== '';`,
+          `  const base = (import.meta.env.VITE_API_BASE as string | undefined)?.trim().toLowerCase();`,
+          `  // Default: talk to the API (relative URL → Vite /api proxy). Explicit mock only.`,
+          `  return base !== 'mock';`,
         ].join('\n')
       : `  return false;`,
     `}`,
@@ -544,8 +545,8 @@ function renderLoginPage(hasApi: boolean): string {
         `  async function onSubmit(event: FormEvent): Promise<void> {`,
         `    event.preventDefault();`,
         `    setError(null);`,
-        `    const base = import.meta.env.VITE_API_BASE;`,
-        `    if (typeof base === 'string' && base.trim() !== '') {`,
+        `    const mode = (import.meta.env.VITE_API_BASE as string | undefined)?.trim().toLowerCase();`,
+        `    if (mode !== 'mock') {`,
         `      try {`,
         `        try {`,
         `          await api.register(email, password);`,
@@ -559,7 +560,7 @@ function renderLoginPage(hasApi: boolean): string {
         `        api.configureApiClient({ token });`,
         `        onSuccess(session);`,
         `      } catch (err) {`,
-        `        setError(err instanceof Error ? err.message : 'Login failed');`,
+        `        setError(api.apiErrorMessage(err));`,
         `      }`,
         `      return;`,
         `    }`,
@@ -584,7 +585,7 @@ function renderLoginPage(hasApi: boolean): string {
       ];
 
   const hint = hasApi
-    ? `Auth: set VITE_API_BASE to use real register/login tokens; otherwise the local stub accepts any email/password.`
+    ? `Auth: API login by default (Vite /api proxy or VITE_API_BASE URL). Set VITE_API_BASE=mock for the local stub.`
     : `Auth stub — any email/password works locally.`;
 
   return [
@@ -689,7 +690,18 @@ function renderApiClient(contract: CodegenContract): string {
     '',
     entityTypes,
     '',
-    `const DEFAULT_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3000';`,
+    `/**`,
+    ` * Empty string → same-origin relative URLs (\`/api/...\`) via the Vite dev proxy.`,
+    ` * Absolute URL → direct fetch (needs CORS on the API).`,
+    ` * \`mock\` is handled by data modules / LoginPage (never reaches fetch).`,
+    ` */`,
+    `function resolveApiBase(): string {`,
+    `  const raw = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();`,
+    `  if (raw === undefined || raw === '' || raw.toLowerCase() === 'mock') return '';`,
+    `  return raw.replace(/\\/$/, '');`,
+    `}`,
+    '',
+    `const DEFAULT_BASE = resolveApiBase();`,
     '',
     `export type ApiClientOptions = {`,
     `  baseUrl?: string;`,
@@ -709,10 +721,26 @@ function renderApiClient(contract: CodegenContract): string {
     `export function isAlreadyRegisteredError(err: unknown): boolean {`,
     `  if (err instanceof ApiError) {`,
     `    if (err.status === 409) return true;`,
-    `    return /already registered/i.test(err.message);`,
+    `    return /already registered/i.test(apiErrorMessage(err));`,
     `  }`,
-    `  if (err instanceof Error) return /already registered/i.test(err.message);`,
+    `  if (err instanceof Error) return /already registered/i.test(apiErrorMessage(err));`,
     `  return false;`,
+    `}`,
+    '',
+    `/** Prefer \`{ "error": "..." }\` from API JSON bodies over the raw response text. */`,
+    `export function apiErrorMessage(err: unknown): string {`,
+    `  if (!(err instanceof Error)) return 'Request failed';`,
+    `  const raw = err.message.trim();`,
+    `  if (raw === '') return 'Request failed';`,
+    `  try {`,
+    `    const parsed = JSON.parse(raw) as { error?: unknown };`,
+    `    if (typeof parsed.error === 'string' && parsed.error.trim() !== '') {`,
+    `      return parsed.error.trim();`,
+    `    }`,
+    `  } catch {`,
+    `    // not JSON`,
+    `  }`,
+    `  return raw;`,
     `}`,
     '',
     `let clientOptions: ApiClientOptions = {};`,
@@ -746,19 +774,20 @@ function renderApiClient(contract: CodegenContract): string {
 function renderViteConfig(): string {
   return [
     `import react from '@vitejs/plugin-react';`,
-    `import { defineConfig } from 'vite';`,
+    `import { defineConfig, loadEnv } from 'vite';`,
     '',
-    `/** Dev proxy target for same-origin /api (edit if the API is not on :3000). */`,
-    `const API_PROXY_TARGET = 'http://localhost:3000';`,
-    '',
-    `export default defineConfig({`,
-    `  plugins: [react()],`,
-    `  server: {`,
-    `    proxy: {`,
-    `      '/api': { target: API_PROXY_TARGET, changeOrigin: true },`,
-    `      '/health': { target: API_PROXY_TARGET, changeOrigin: true },`,
+    `export default defineConfig(({ mode }) => {`,
+    `  const env = loadEnv(mode, '.', '');`,
+    `  const proxyTarget = env.VITE_API_PROXY_TARGET || 'http://localhost:3000';`,
+    `  return {`,
+    `    plugins: [react()],`,
+    `    server: {`,
+    `      proxy: {`,
+    `        '/api': { target: proxyTarget, changeOrigin: true },`,
+    `        '/health': { target: proxyTarget, changeOrigin: true },`,
+    `      },`,
     `    },`,
-    `  },`,
+    `  };`,
     `});`,
     '',
   ].join('\n');
@@ -885,7 +914,7 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
     `      {view === 'home' ? (`,
     `        <p className="muted">`,
     contract.hasApi
-      ? `          Choose an entity above. Set VITE_API_BASE to use the typed API client; otherwise the local mock store is used.`
+      ? `          Choose an entity above. API calls use the Vite /api proxy by default; set VITE_API_BASE=mock for the local store.`
       : `          Choose an entity above to manage records (local mock store).`,
     `        </p>`,
     `      ) : null}`,
@@ -903,15 +932,15 @@ export function enhanceViteReactReadme(readme: string, contract: CodegenContract
   const lines = ['## Data layer', ''];
   if (contract.hasApi) {
     lines.push(
-      'Pages talk to `src/data/*`, which uses the local mock store by default.',
-      'Set `VITE_API_BASE` (e.g. `http://localhost:3000`) to route the same pages through `src/api/client.ts`.',
+      'Pages talk to `src/data/*` → typed `src/api/client.ts` by default (relative `/api/...`).',
       '',
-      'Cross-origin calls rely on CORS from the generated `node-api` (`CORS_ORIGIN`, default `*`).',
-      '`vite.config.ts` also proxies `/api` and `/health` to `http://localhost:3000` (edit `API_PROXY_TARGET`)',
-      'for same-origin Vite-dev setups if you fetch relative `/api` paths.',
+      '- **Default (unset `VITE_API_BASE`):** relative base; Vite proxies `/api` and `/health` to',
+      '  `VITE_API_PROXY_TARGET` (default `http://localhost:3000`).',
+      '- **`VITE_API_BASE=mock`:** local mock store + stub login (no HTTP).',
+      '- **`VITE_API_BASE=http://host:port`:** direct cross-origin calls (API CORS via `CORS_ORIGIN`, default `*`).',
       '',
-      'Login with `VITE_API_BASE` set calls `register` then `login`. Only HTTP **409** /',
-      '"already registered" from register is ignored; other register errors (e.g. short password) are shown.',
+      'Login calls `register` then `login`. Only HTTP **409** / "already registered" is ignored;',
+      'other register errors show the API `error` string (not raw JSON).',
       '',
     );
   } else {

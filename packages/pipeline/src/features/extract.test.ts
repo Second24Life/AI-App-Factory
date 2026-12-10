@@ -85,6 +85,7 @@ describe('RulesFeatureExtractor', () => {
       'один комментарий под постом',
       'список комментариев',
       'комменты к статьям',
+      'нужен коммент',
       'добавь коммента к посту',
       'ответь на комменту',
       'под постом с комментом',
@@ -411,6 +412,41 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
     },
     {
       prompt: 'где нет лайков, но есть комментарии',
+      expectEntities: ['Comment'],
+      expectFeatureIds: ['manage-comments'],
+    },
+    // Genitive after comma continues only as a direct list item (not «список постов»)
+    {
+      prompt: 'без авторизации, список постов',
+      expectEntities: ['Post'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-posts'],
+    },
+    {
+      prompt: 'без авторизации, много комментариев',
+      expectEntities: ['Comment'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'без регистрации, учёт заметок',
+      expectEntities: ['Note'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-notes'],
+    },
+    {
+      prompt: 'без авторизации, поиск постов',
+      expectEntities: ['Post'],
+      expectAuth: false,
+      expectFeatureIds: ['search', 'manage-posts'],
+    },
+    {
+      prompt: 'без поиска и постов',
+      expectEntities: [],
+      forbidFeatureIds: ['search', 'manage-posts'],
+    },
+    {
+      prompt: 'нужен коммент',
       expectEntities: ['Comment'],
       expectFeatureIds: ['manage-comments'],
     },

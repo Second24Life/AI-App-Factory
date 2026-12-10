@@ -68,7 +68,7 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
 | Template | Per CRUD entity | Auth (`kind: 'auth'`) | Other |
 |----------|-----------------|------------------------|-------|
 | `node-api` | `src/models/`, `src/repos/`, `src/routes/` + REST list/get/create/update/delete with validation | register/login + Bearer middleware on write routes | Rewrites `src/server.ts` |
-| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login page + localStorage session; remote `api.login`/`register` when `VITE_API_BASE` is set, else `stubLogin` | Typed `src/api/client.ts` when `plan.api` / HTTP stack is on |
+| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login + session; API login by default (proxy); `VITE_API_BASE=mock` → `stubLogin` | Typed `src/api/client.ts` when `plan.api` / HTTP stack is on |
 
 - Empty entity `fields` → defaults `id`, `title`, `createdAt` (Comment → `body` instead of
   `title`; also ensured if missing). Content may be `title` / `body` / `text`.
@@ -76,8 +76,10 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
   fields (type-appropriate samples) — not a hardcoded `{ title: 'Hello' }`.
 - `node-api` CORS: `OPTIONS` → 204; `Access-Control-Allow-Origin` from `CORS_ORIGIN`
   (default `*`) on all responses including errors. Register conflict → **409**.
-- `vite-react` Login ignores only register **409** / "already registered"; other register
-  errors surface to the user. Dev proxy for `/api` in `vite.config.ts` when API is on.
+- `vite-react` defaults to the API via relative `/api` (Vite proxy,
+  `VITE_API_PROXY_TARGET`, default `http://localhost:3000`). Explicit
+  `VITE_API_BASE=mock` keeps the local store/stub login. Login ignores only register
+  **409** / "already registered" and shows the API `error` string (not raw JSON).
 - Modules with `kind: 'feature'` (e.g. `search`, `file-upload`) become **TODO** entries in
   README + `plan-manifest.json` `codegen.featureTodos` — never fake entities.
 - Identifiers: Cyrillic transliteration / safe fallbacks; display labels kept and escaped

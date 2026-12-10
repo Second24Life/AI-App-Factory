@@ -310,7 +310,7 @@ describe('vite-react codegen', () => {
     assert.equal(tree.files['src/pages/LoginPage.tsx'], undefined);
   });
 
-  it('LoginPage uses api.login/register when VITE_API_BASE is set; stubLogin otherwise', async () => {
+  it('LoginPage uses api by default; mock only when VITE_API_BASE=mock', async () => {
     const plan = await planFrom(['User login', 'Manage todos'], { api: true, ui: true });
     const tree = await generate(
       { ...plan, templateId: 'vite-react' },
@@ -319,17 +319,26 @@ describe('vite-react codegen', () => {
     const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
     assert.match(login, /import \* as api from '\.\.\/api\/client'/);
     assert.match(login, /VITE_API_BASE/);
+    assert.match(login, /mode !== 'mock'/);
     assert.match(login, /api\.register/);
     assert.match(login, /api\.login/);
     assert.match(login, /isAlreadyRegisteredError/);
+    assert.match(login, /apiErrorMessage/);
     assert.match(login, /saveSession\(session\)/);
     assert.match(login, /stubLogin/);
     assert.match(tree.files['src/auth/session.ts'] ?? '', /export function stubLogin/);
     const client = tree.files['src/api/client.ts'] ?? '';
     assert.match(client, /class ApiError/);
     assert.match(client, /status === 409/);
+    assert.match(client, /function resolveApiBase/);
+    assert.match(client, /apiErrorMessage/);
+    assert.match(client, /parsed\.error/);
+    const data = tree.files['src/data/todos.ts'] ?? '';
+    assert.match(data, /base !== 'mock'/);
+    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
     assert.match(tree.files['vite.config.ts'] ?? '', /proxy/);
-    assert.match(tree.files['README.md'] ?? '', /CORS_ORIGIN/);
+    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE=mock/);
+    assert.match(tree.files['README.md'] ?? '', /VITE_API_PROXY_TARGET/);
   });
 
   it('LoginPage stays on stubLogin when api surface is off', async () => {

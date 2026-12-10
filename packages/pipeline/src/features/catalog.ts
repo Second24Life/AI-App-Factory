@@ -289,8 +289,8 @@ export const ENTITY_RULES: readonly EntityRule[] = [
       // EN verb forms — do not use \bcomment\w* (would match "commentary").
       /\bcommenting\b/i,
       /\bcommented\b/i,
-      // Nominative: комментарий / комментарии / комменты
-      { re: uWord('коммент(?:арий|арии|ы)'), ruCase: 'nominative' },
+      // Nominative: коммент / комментарий / комментарии / комменты
+      { re: uWord('коммент(?:арий|арии|ы)?'), ruCase: 'nominative' },
       // Genitive: комментария / комментариев / комментов
       { re: uWord('коммент(?:ария|ариев|ов)'), ruCase: 'genitive' },
       // Other cases + slang singular (коммента / комменту / …)
