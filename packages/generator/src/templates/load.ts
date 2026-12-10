@@ -23,7 +23,8 @@ const TEXT_EXTENSIONS = new Set([
 
 /**
  * Load every text file under `templateDir` into a POSIX-keyed map.
- * Skips `template.json`, `node_modules`, and `dist`. Dotfiles (e.g. `.gitignore`) are kept.
+ * Skips `template.json`, `node_modules`, `dist`, and **symlinks** (files or dirs).
+ * Dotfiles (e.g. `.gitignore`) are kept.
  */
 export async function loadTemplateFiles(templateDir: string): Promise<Record<string, string>> {
   const info = await stat(templateDir);
@@ -56,6 +57,8 @@ async function listRelativeFiles(root: string, prefix = ''): Promise<string[]> {
 
   const files: string[] = [];
   for (const entry of entries) {
+    // Symlinks are skipped so generation stays deterministic across platforms.
+    if (entry.isSymbolicLink()) continue;
     const rel = prefix === '' ? entry.name : path.join(prefix, entry.name);
     if (entry.isDirectory()) {
       if (SKIP_DIR_NAMES.has(entry.name)) continue;

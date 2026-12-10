@@ -62,6 +62,8 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
 
     assert.equal(result.status, 'ok');
     assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, 'template');
+    assert.equal(result.warnings, undefined);
     assert.equal(result.prompt, prompt);
     assert.equal(result.outDir, outDir);
     assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'validate', 'package']);
@@ -116,6 +118,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
 
     assert.equal(result.status, 'ok');
     assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, 'template');
     assert.equal(result.templateId, 'vite-react');
     assert.ok(result.validation?.ok);
 
@@ -130,6 +133,34 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     const tree = await listTree(outDir);
     assert.ok(tree.includes('package.json'));
     assert.ok(tree.includes('src/App.tsx') || tree.includes(`src${path.sep}App.tsx`));
+  });
+
+  it('resolves templates when CLI cwd is outside the repo (os.tmpdir)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'from-tmpdir');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'A tiny notes API', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(
+      exitCode,
+      EXIT_OK,
+      `expected exit 0 from tmpdir cwd, got ${exitCode}; stdout=${stdout}`,
+    );
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed from tmpdir: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.deepEqual(result.stubStages, []);
+    assert.ok(result.validation?.ok);
   });
 });
 
@@ -150,10 +181,11 @@ async function listTree(root: string, prefix = ''): Promise<string[]> {
 
 async function runCli(
   args: string[],
+  cwd: string = path.dirname(fixturePromptPath),
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   try {
     const completed = await execFileAsync(process.execPath, [cliBin, ...args], {
-      cwd: path.dirname(fixturePromptPath),
+      cwd,
       timeout: 280_000,
       maxBuffer: 2 * 1024 * 1024,
     });

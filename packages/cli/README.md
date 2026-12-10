@@ -36,7 +36,7 @@ so generation works when invoked from the repo root or via the CLI package.
 | `0` | Pipeline completed with template-backed generation |
 | `1` | Runtime / pipeline failure — prompt file unreadable, stage error, validation failed |
 | `2` | Usage error — missing/conflicting/unknown arguments, empty prompt |
-| `3` | Pipeline completed, but a stage used a stub fallback |
+| `3` | Stub fallback (unknown `templateId`, unresolved `templates/`, or `forceStub`); see `--json` `generator` + `warnings` |
 
 ## Windows PowerShell examples
 
@@ -86,6 +86,7 @@ Success (template generation):
   "features": [{ "id": "manage-todos", "title": "Manage todos", "priority": "must" }],
   "templateId": "node-api",
   "entities": ["Habit"],
+  "generator": "template",
   "validation": {
     "ok": true,
     "steps": [

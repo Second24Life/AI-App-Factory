@@ -54,6 +54,7 @@ Mapped from `plan.app` (see `templates/README.md`):
 
 Values are sanitized so the same text is safe inside JSON, HTML, and JS/TS string
 literals. After substitution no `{{…}}` tokens remain. `template.json` is not copied.
+Symlinks under a template directory are skipped (files and directories).
 
 The generated `README.md` lists planned modules (features) and entities. Full
 route/entity codegen is out of scope (T013). `plan-manifest.json` always records

@@ -39,4 +39,9 @@ export interface GeneratedTreeMeta {
   slug: string;
   /** Template id used or requested. */
   templateId?: string;
+  /**
+   * Human-readable notices (e.g. why generation fell back to the stub).
+   * Empty / omitted for a normal template run.
+   */
+  warnings?: string[];
 }

@@ -21,10 +21,11 @@ Smoke covers both starter templates:
 |-----------|----------|
 | `packages/pipeline` or CLI bin missing | **skip** with message that T007 is required |
 | Pipeline returns `failed` / exit `1` | **fail** |
-| Pipeline returns `stub` / exit `3` | **fail** (template generation is required) |
+| Pipeline returns `stub` / exit `3` | **fail** (template generation is required; check `--json` `warnings`) |
 | Pipeline returns `ok` / exit `0` | **pass** |
+| CLI `cwd` is `os.tmpdir()` | **pass** if templates resolve via module walk-up |
 
-Exit code **3** still means “stub stage used” in the CLI contract, but e2e expects
+Exit code **3** means stub fallback (`generator: "stub"` + `warnings`). E2e expects
 template-backed success (`0`). Template verification always **fails** hard if
 install/typecheck/build break.
 

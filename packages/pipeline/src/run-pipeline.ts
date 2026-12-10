@@ -76,6 +76,8 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     if (tree.meta.generator === STUB_GENERATOR_ID) {
       stubStages.push('generate');
     }
+    const warnings = [...(tree.meta.warnings ?? [])];
+    const generator = tree.meta.generator;
 
     currentStage = 'validate';
     try {
@@ -97,6 +99,8 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
         plan,
         ...(extraction !== undefined ? { extraction } : {}),
         validation,
+        generator,
+        ...(warnings.length > 0 ? { warnings } : {}),
         error: { stage: 'validate', message: `Validation failed: ${detail}.` },
       };
     }
@@ -110,16 +114,19 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     }
 
     if (stubStages.length > 0) {
+      const stubReason =
+        warnings[0] ?? 'Generation used the stub fallback instead of a starter template.';
       return {
         status: 'stub',
-        message:
-          'Pipeline completed with stub stages; output was written but generation is not fully implemented.',
+        message: `Pipeline completed with stub stages: ${stubReason}`,
         stages,
         stubStages,
         outDir: request.outDir,
         plan,
         ...(extraction !== undefined ? { extraction } : {}),
         validation,
+        generator,
+        warnings,
       };
     }
 
@@ -132,6 +139,8 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       plan,
       ...(extraction !== undefined ? { extraction } : {}),
       validation,
+      generator,
+      ...(warnings.length > 0 ? { warnings } : {}),
     };
   } catch (error) {
     const stageError =
@@ -146,6 +155,14 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       ...(plan !== undefined ? { plan } : {}),
       ...(extraction !== undefined ? { extraction } : {}),
       ...(validation !== undefined ? { validation } : {}),
+      ...(tree !== undefined
+        ? {
+            generator: tree.meta.generator,
+            ...(tree.meta.warnings !== undefined && tree.meta.warnings.length > 0
+              ? { warnings: tree.meta.warnings }
+              : {}),
+          }
+        : {}),
       error: { stage: stageError.stage, message: stageError.message },
     };
   }

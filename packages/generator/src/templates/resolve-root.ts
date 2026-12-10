@@ -6,26 +6,26 @@ import { fileURLToPath } from 'node:url';
  * Resolve the repo `templates/` directory without relying on POSIX-only paths.
  *
  * Candidates (first hit wins):
- * 1. Relative to this package (`packages/generator/src` → `../../../templates`)
- * 2. `cwd/templates`
- * 3. Walk parents of `cwd` looking for `templates/` with known starter ids
+ * 1. Walk parents of **this module's directory** (`import.meta.url`) looking for a
+ *    child `templates/` that passes `isTemplatesRoot`. Works from `src/templates/`
+ *    and from a future `dist/` layout without hard-coding `../../../templates`.
+ * 2. Secondary: `cwd/templates` and the same walk up from `cwd` (helps when the
+ *    package is invoked from inside the monorepo checkout).
  */
 export function resolveDefaultTemplateRoot(
   cwd: string = process.cwd(),
   fromModuleUrl: string = import.meta.url,
 ): string {
-  const fromPackage = path.resolve(
-    path.dirname(fileURLToPath(fromModuleUrl)),
-    '../../../templates',
-  );
-  const candidates = [fromPackage, path.resolve(cwd, 'templates')];
+  const candidates: string[] = [];
 
-  let dir = path.resolve(cwd);
-  for (;;) {
-    candidates.push(path.join(dir, 'templates'));
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
+  for (const start of [path.dirname(fileURLToPath(fromModuleUrl)), path.resolve(cwd)]) {
+    let dir = start;
+    for (;;) {
+      candidates.push(path.join(dir, 'templates'));
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
   }
 
   const seen = new Set<string>();

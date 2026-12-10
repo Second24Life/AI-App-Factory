@@ -149,6 +149,8 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(result.status, 'ok');
     assert.deepEqual(result.stages, [...PIPELINE_STAGES]);
     assert.deepEqual(result.stubStages, []);
+    assert.equal(result.generator, TEMPLATE_GENERATOR_ID);
+    assert.equal(result.warnings, undefined);
     assert.equal(result.outDir, outDir);
     assert.ok(result.plan);
     assert.equal(result.plan?.app.slug.length > 0, true);
@@ -265,6 +267,9 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     );
     assert.equal(result.status, 'stub');
     assert.deepEqual(result.stubStages, ['generate']);
+    assert.equal(result.generator, STUB_GENERATOR_ID);
+    assert.ok(result.warnings?.some((w) => /forceStub/i.test(w)));
+    assert.match(result.message, /stub stages/i);
     const index = await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
     assert.match(index, /is running/);
   });

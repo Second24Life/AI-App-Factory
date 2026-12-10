@@ -26,9 +26,11 @@ function stubResult(overrides: Partial<PipelineResult> = {}): PipelineResult {
   return {
     status: 'stub',
     message:
-      'Pipeline completed with stub stages; output was written but generation is not fully implemented.',
+      'Pipeline completed with stub stages: Forced stub generator (GenerateOptions.forceStub=true).',
     stages: [...PIPELINE_STAGES],
     stubStages: ['generate'],
+    generator: 'stub',
+    warnings: ['Forced stub generator (GenerateOptions.forceStub=true).'],
     ...overrides,
   };
 }
@@ -56,7 +58,8 @@ describe('runCli', () => {
     assert.match(t.stdout(), /Usage:/);
     assert.match(t.stdout(), /--prompt-file/);
     assert.match(t.stdout(), /--force/);
-    assert.match(t.stdout(), /3 {2}pipeline completed, but a stage used a stub/);
+    assert.match(t.stdout(), /3 {2}stub fallback/);
+    assert.match(t.stdout(), /warnings/);
   });
 
   it('prints the version', async () => {
@@ -106,7 +109,7 @@ describe('runCli', () => {
       version: CLI_VERSION,
       status: 'stub',
       message:
-        'Pipeline completed with stub stages; output was written but generation is not fully implemented.',
+        'Pipeline completed with stub stages: Forced stub generator (GenerateOptions.forceStub=true).',
       prompt: 'A todo API',
       promptSource: 'flag',
       outDir: path.resolve(cwd, 'todo'),
@@ -114,6 +117,8 @@ describe('runCli', () => {
       stubStages: ['generate'],
       features: [],
       entities: [],
+      generator: 'stub',
+      warnings: ['Forced stub generator (GenerateOptions.forceStub=true).'],
       validation: {
         ok: true,
         steps: [
@@ -184,6 +189,8 @@ describe('runCli', () => {
     assert.match(t.stdout(), /A habit tracker/);
     assert.ok(t.stdout().includes(path.resolve(cwd, 'out')));
     assert.match(t.stdout(), /stubs:\s+generate/);
+    assert.match(t.stdout(), /generator:\s+stub/);
+    assert.match(t.stdout(), /warnings:/);
   });
 
   it('passes the prompt, absolute outDir, and templateRoot to the pipeline', async () => {

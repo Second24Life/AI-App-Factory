@@ -12,7 +12,7 @@ import type { GeneratedTree, GenerateOptions } from './types.js';
  *
  * Uses a starter template when `templateId` is known (`node-api` | `vite-react`).
  * Falls back to `generateStubTree` when `forceStub` is set, the id is unknown, or
- * the templates root cannot be resolved.
+ * the templates root cannot be resolved — and records a warning on `meta.warnings`.
  */
 export async function generate(
   plan: AppPlan,
@@ -20,14 +20,38 @@ export async function generate(
 ): Promise<GeneratedTree> {
   const templateId = options.templateId ?? plan.templateId ?? DEFAULT_TEMPLATE_ID;
 
-  if (options.forceStub === true || !isKnownTemplateId(templateId)) {
-    return generateStubTree(plan, { ...options, templateId });
+  if (options.forceStub === true) {
+    return withStubWarning(
+      generateStubTree(plan, { ...options, templateId }),
+      'Forced stub generator (GenerateOptions.forceStub=true).',
+    );
+  }
+
+  if (!isKnownTemplateId(templateId)) {
+    return withStubWarning(
+      generateStubTree(plan, { ...options, templateId }),
+      `Unknown templateId ${JSON.stringify(templateId)}; falling back to stub generator.`,
+    );
   }
 
   const templateRoot = options.templateRoot ?? tryResolveDefaultTemplateRoot();
   if (templateRoot === undefined) {
-    return generateStubTree(plan, { ...options, templateId });
+    return withStubWarning(
+      generateStubTree(plan, { ...options, templateId }),
+      'Could not resolve templates/ directory; falling back to stub generator. ' +
+        'Pass GenerateOptions.templateRoot or run from the AI App Factory checkout.',
+    );
   }
 
   return generateFromTemplate(plan, templateRoot, templateId);
+}
+
+function withStubWarning(tree: GeneratedTree, warning: string): GeneratedTree {
+  return {
+    files: tree.files,
+    meta: {
+      ...tree.meta,
+      warnings: [...(tree.meta.warnings ?? []), warning],
+    },
+  };
 }

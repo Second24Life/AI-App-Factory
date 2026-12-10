@@ -18,7 +18,8 @@ export const EXIT_RUNTIME_ERROR = 1;
 export const EXIT_USAGE_ERROR = 2;
 /**
  * Pipeline finished and wrote output, but at least one stage used a stub
- * (e.g. `forceStub` or unknown `templateId`). Successful template generation exits `0`.
+ * (unknown `templateId`, unresolved `templates/`, or `forceStub`). See `--json`
+ * `warnings` / `generator` for the reason. Successful template generation exits `0`.
  */
 export const EXIT_STUB = 3;
 
@@ -65,6 +66,10 @@ export type CliJsonResult =
       templateId?: string;
       /** Obvious entity names from intake / plan. */
       entities: string[];
+      /** `template` or `stub` — which generator produced the tree. */
+      generator?: string;
+      /** Stub-fallback / stage notices (non-empty when exit 3 is likely). */
+      warnings?: string[];
       validation?: CliValidationSummary;
     }
   | {
@@ -153,18 +158,28 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       features,
       entities,
       ...(templateId !== undefined ? { templateId } : {}),
+      ...(result.generator !== undefined ? { generator: result.generator } : {}),
+      ...(result.warnings !== undefined && result.warnings.length > 0
+        ? { warnings: result.warnings }
+        : {}),
       ...(validation !== undefined ? { validation } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
     const stubNote =
       result.stubStages.length > 0 ? `\n  stubs:   ${result.stubStages.join(', ')}` : '';
+    const generatorNote =
+      result.generator !== undefined ? `\n  generator: ${result.generator}` : '';
+    const warningNote =
+      result.warnings !== undefined && result.warnings.length > 0
+        ? `\n  warnings: ${result.warnings.join(' | ')}`
+        : '';
     io.stdout(
       [
         `${CLI_NAME}: ${result.message}`,
         `  prompt:  ${truncate(prompt, 80)}`,
         `  out:     ${outDir}`,
-        `  stages:  ${result.stages.join(' -> ')}${stubNote}`,
+        `  stages:  ${result.stages.join(' -> ')}${stubNote}${generatorNote}${warningNote}`,
         '',
       ].join('\n'),
     );

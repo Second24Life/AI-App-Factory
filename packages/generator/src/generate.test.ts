@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -146,13 +147,14 @@ describe('generate (template)', () => {
 });
 
 describe('generate (stub fallback)', () => {
-  it('forceStub keeps the stub tree', async () => {
+  it('forceStub keeps the stub tree and records a warning', async () => {
     const tree = await generate(quotedPlan, { forceStub: true });
     assert.equal(tree.meta.generator, STUB_GENERATOR_ID);
     assert.ok(tree.files['src/index.ts']?.includes('const appName = "Todo \\"Pro\\"";'));
+    assert.ok(tree.meta.warnings?.some((w) => /forceStub/i.test(w)));
   });
 
-  it('unknown templateId falls back to stub', async () => {
+  it('unknown templateId falls back to stub with a warning', async () => {
     const tree = await generate(plan, {
       templateRoot: templatesRoot,
       templateId: 'not-a-real-template',
@@ -160,6 +162,7 @@ describe('generate (stub fallback)', () => {
     assert.equal(tree.meta.generator, STUB_GENERATOR_ID);
     assert.equal(tree.meta.templateId, 'not-a-real-template');
     assert.ok(tree.files['src/index.ts']);
+    assert.ok(tree.meta.warnings?.some((w) => /Unknown templateId/i.test(w)));
   });
 
   it('generateStubTree remains exported and deterministic', () => {
@@ -169,8 +172,13 @@ describe('generate (stub fallback)', () => {
 });
 
 describe('resolveDefaultTemplateRoot', () => {
-  it('finds templates from the generator package location', () => {
+  it('finds templates by walking up from the module directory', () => {
     const resolved = resolveDefaultTemplateRoot();
+    assert.equal(path.resolve(resolved), path.resolve(templatesRoot));
+  });
+
+  it('still finds templates when cwd is outside the repo', () => {
+    const resolved = resolveDefaultTemplateRoot(os.tmpdir());
     assert.equal(path.resolve(resolved), path.resolve(templatesRoot));
   });
 });

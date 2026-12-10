@@ -22,10 +22,10 @@ prompt ──► Intake (rules) ──► Planner ──► Generate ──► V
 | `status` | Meaning |
 |----------|---------|
 | `ok` | All stages completed with template-backed generation |
-| `stub` | Pipeline finished and wrote output, but at least one stage used a stub (e.g. `generate.forceStub` or unknown `templateId`) |
+| `stub` | Pipeline finished and wrote output, but at least one stage used a stub (e.g. `generate.forceStub`, unknown `templateId`, or unresolved `templates/`) |
 | `failed` | A stage failed; see `error.stage` / `error.message` (and `validation` when validate failed) |
 
-The CLI maps `stub` to exit code **3**. Successful template runs exit **0**.
+Successful results include `generator` (`template` \| `stub`). Stub runs also set `warnings` with the fallback reason. The CLI maps `stub` to exit code **3** and surfaces both fields in `--json`. Successful template runs exit **0**.
 
 ## Usage
 
