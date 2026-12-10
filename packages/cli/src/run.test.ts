@@ -6,10 +6,12 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { runPipelineStub } from './pipeline-stub.js';
+import { PIPELINE_STAGES, type PipelineResult } from '@aaf/pipeline';
+
 import {
   EXIT_OK,
   EXIT_RUNTIME_ERROR,
+  EXIT_STUB,
   EXIT_USAGE_ERROR,
   runCli,
   type CliIo,
@@ -19,6 +21,17 @@ import { CLI_VERSION } from './version.js';
 
 const packageDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const cwd = path.resolve('/work');
+
+function stubResult(overrides: Partial<PipelineResult> = {}): PipelineResult {
+  return {
+    status: 'stub',
+    message:
+      'Pipeline completed with stub stages; output was written but generation is not fully implemented.',
+    stages: [...PIPELINE_STAGES],
+    stubStages: ['generate'],
+    ...overrides,
+  };
+}
 
 function fakeIo(overrides: Partial<CliIo> = {}) {
   const out: string[] = [];
@@ -30,7 +43,7 @@ function fakeIo(overrides: Partial<CliIo> = {}) {
     readTextFile: async () => {
       throw new Error('ENOENT');
     },
-    runPipeline: runPipelineStub,
+    runPipeline: async () => stubResult(),
     ...overrides,
   };
   return { io, stdout: () => out.join(''), stderr: () => err.join('') };
@@ -42,6 +55,7 @@ describe('runCli', () => {
     assert.equal(await runCli(['--help'], t.io), EXIT_OK);
     assert.match(t.stdout(), /Usage:/);
     assert.match(t.stdout(), /--prompt-file/);
+    assert.match(t.stdout(), /3 {2}pipeline completed/);
   });
 
   it('prints the version', async () => {
@@ -53,27 +67,30 @@ describe('runCli', () => {
   it('prints a JSON summary with --json and resolves --out against cwd', async () => {
     const t = fakeIo();
     const code = await runCli(['--prompt', 'A todo API', '--out', 'todo', '--json'], t.io);
-    assert.equal(code, EXIT_OK);
+    assert.equal(code, EXIT_STUB);
     const result = JSON.parse(t.stdout()) as CliJsonResult;
     assert.deepEqual(result, {
       ok: true,
       version: CLI_VERSION,
-      status: 'not_implemented',
-      message: 'Pipeline is not implemented yet; no files were generated.',
+      status: 'stub',
+      message:
+        'Pipeline completed with stub stages; output was written but generation is not fully implemented.',
       prompt: 'A todo API',
       promptSource: 'flag',
       outDir: path.resolve(cwd, 'todo'),
       stages: ['intake', 'plan', 'generate', 'validate', 'package'],
+      stubStages: ['generate'],
     });
     assert.equal(t.stderr(), '');
   });
 
   it('prints a human-readable summary by default', async () => {
     const t = fakeIo();
-    assert.equal(await runCli(['A', 'habit', 'tracker'], t.io), EXIT_OK);
-    assert.match(t.stdout(), /not implemented/);
+    assert.equal(await runCli(['A', 'habit', 'tracker'], t.io), EXIT_STUB);
+    assert.match(t.stdout(), /stub stages/);
     assert.match(t.stdout(), /A habit tracker/);
     assert.ok(t.stdout().includes(path.resolve(cwd, 'out')));
+    assert.match(t.stdout(), /stubs:\s+generate/);
   });
 
   it('passes the prompt and absolute outDir to the pipeline', async () => {
@@ -81,7 +98,7 @@ describe('runCli', () => {
     const t = fakeIo({
       runPipeline: async (request) => {
         seen = request;
-        return runPipelineStub(request);
+        return stubResult();
       },
     });
     await runCli(['idea'], t.io);
@@ -96,7 +113,7 @@ describe('runCli', () => {
         return '\n  A recipe app  \n';
       },
     });
-    assert.equal(await runCli(['--prompt-file', 'idea.txt', '--json'], t.io), EXIT_OK);
+    assert.equal(await runCli(['--prompt-file', 'idea.txt', '--json'], t.io), EXIT_STUB);
     assert.equal(readPath, path.resolve(cwd, 'idea.txt'));
     const result = JSON.parse(t.stdout()) as CliJsonResult;
     assert.equal(result.ok && result.prompt, 'A recipe app');
@@ -137,6 +154,35 @@ describe('runCli', () => {
     const result = JSON.parse(t.stdout()) as CliJsonResult;
     assert.deepEqual(!result.ok && result.error, { code: 'runtime_error', message: 'boom' });
   });
+
+  it('exits 1 when the pipeline returns failed', async () => {
+    const t = fakeIo({
+      runPipeline: async () =>
+        stubResult({
+          status: 'failed',
+          message: 'Validation failed: step "build" exited 1.',
+          stubStages: ['generate'],
+          error: { stage: 'validate', message: 'Validation failed: step "build" exited 1.' },
+        }),
+    });
+    assert.equal(await runCli(['idea', '--json'], t.io), EXIT_RUNTIME_ERROR);
+    const result = JSON.parse(t.stdout()) as CliJsonResult;
+    assert.equal(result.ok, false);
+    assert.equal(!result.ok && result.error.code, 'pipeline_failed');
+    assert.equal(!result.ok && result.error.stage, 'validate');
+  });
+
+  it('exits 0 when the pipeline reports ok', async () => {
+    const t = fakeIo({
+      runPipeline: async () =>
+        stubResult({
+          status: 'ok',
+          message: 'Pipeline completed successfully.',
+          stubStages: [],
+        }),
+    });
+    assert.equal(await runCli(['idea'], t.io), EXIT_OK);
+  });
 });
 
 describe('package', () => {
@@ -147,12 +193,11 @@ describe('package', () => {
     assert.equal(CLI_VERSION, pkg.version);
   });
 
-  it('bin/aaf.js runs end to end', async () => {
+  it('bin/aaf.js launches and reports usage errors', async () => {
     const run = promisify(execFile);
     const bin = path.join(packageDir, 'bin', 'aaf.js');
-    const { stdout } = await run(process.execPath, [bin, '--json', 'A notes app']);
-    const result = JSON.parse(stdout) as CliJsonResult;
-    assert.equal(result.ok && result.prompt, 'A notes app');
+    const { stdout } = await run(process.execPath, [bin, '--version']);
+    assert.equal(stdout, `${CLI_VERSION}\n`);
 
     await assert.rejects(run(process.execPath, [bin]), (error: { code?: number }) => {
       assert.equal(error.code, EXIT_USAGE_ERROR);

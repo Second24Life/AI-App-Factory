@@ -2,6 +2,45 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const IS_WINDOWS = process.platform === 'win32';
 
+/**
+ * Env keys forwarded to validation child processes. Keep this small so secrets and
+ * parent npm workspace settings do not leak into generated-project builds.
+ */
+export const CHILD_ENV_ALLOWLIST = [
+  'PATH',
+  'Path', // Windows sometimes uses this casing
+  'HOME',
+  'USER',
+  'USERNAME',
+  'LOGNAME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'SystemRoot',
+  'SYSTEMROOT',
+  'windir',
+  'ComSpec',
+  'PATHEXT',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'ProgramData',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
+  'ProgramW6432',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+  'OS',
+  'TERM',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+] as const;
+
+const ALLOWLIST_SET = new Set<string>(CHILD_ENV_ALLOWLIST);
+
 export interface RunCommandOptions {
   cwd: string;
   timeoutMs: number;
@@ -18,15 +57,15 @@ export interface RunCommandResult {
 }
 
 /**
- * Env for child processes: the parent env without `npm_*` / `INIT_CWD`, which npm sets
- * when the factory itself runs under `npm run` and which would otherwise leak workspace
- * and config settings into the generated project's npm.
+ * Env for child processes: only an allowlisted subset of the parent env.
+ * Intentionally drops `npm_*`, `INIT_CWD`, cloud credentials, and anything else
+ * not required to run `npm` / `tsc` for the generated project.
  */
-export function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    const lower = key.toLowerCase();
-    if (lower.startsWith('npm_') || lower === 'init_cwd') continue;
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    if (!ALLOWLIST_SET.has(key)) continue;
     env[key] = value;
   }
   return env;
