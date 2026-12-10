@@ -34,7 +34,7 @@ T005 + T007 merged enough to invoke end-to-end.
 
 ## Report
 
-- **PR:** (pending — filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/10
 - **Summary:** Added `tests/e2e` CLI smoke (fixture prompt → `aaf` → stub generate + real validate) with skip/fail rules, template copy/substitute/install/typecheck/build checks, `npm run test:e2e`, and optional `.github/workflows/e2e.yml` (workflow_dispatch + nightly only).
 - **Blocked by:** none (stacked on T007 branch)
 - **Notes for orchestrator:** Merge **after** T007 (#9). Base branch is `cursor/t007-pipeline-orchestrator-ce30`. Root `package.json` gained `test:e2e` only (not wired into `npm run ci`).
