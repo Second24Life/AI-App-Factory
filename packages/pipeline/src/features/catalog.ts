@@ -252,8 +252,13 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     // is wired even when Post is also present (T014).
     patterns: [
       /\bcomments?\b/i,
-      // комментарий / … / комментариев; slang комменты / комментов …
-      uWord('коммент(?:арий|ария|арию|арием|арии|ариев|ариям|ариями|ариях|ы|ов|ам|ами|ах)?'),
+      // EN verb forms — do not use \bcomment\w* (would match "commentary").
+      /\bcommenting\b/i,
+      /\bcommented\b/i,
+      // комментарий / … / комментариев; slang комменты / комментов / коммента / комменту …
+      uWord(
+        'коммент(?:арий|ария|арию|арием|арии|ариев|ариям|ариями|ариях|ы|ов|ам|ами|ах|а|у|ом|е)?',
+      ),
     ],
   },
   {

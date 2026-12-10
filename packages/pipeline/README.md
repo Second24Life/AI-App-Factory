@@ -80,9 +80,19 @@ Prototype policy: **no real LLM provider and no network model calls** until a la
 
 ### Feature / entity catalog (intake)
 
-Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries;
-simple negation via «без» / `no` / `without` / `not`). Capability rules set flags or emit
-non-entity features; entity nouns become CRUD features the planner turns into entities.
+Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries).
+Negation (`matchesUnnegated`) is shared by all entity/capability rules:
+
+- Pre: «без» / `no` / `without` / `not`, including coordinated lists
+  («без лайков и комментариев», `no likes or comments`, `without search and file uploads`)
+- «без возможности X», "no need for X"
+- Post: «комментариев нет», «комментарии не нужны»
+- Scope ends at `.` / `!` / `?` / `;`, or contrast / positive «но» / `but` / «с» / `with`
+  (commas alone do **not** end the list — so «без лайков, комментариев и поиска» works;
+  «без лайков, но с комментариями» reopens comments)
+
+Capability rules set flags or emit non-entity features; entity nouns become CRUD features
+the planner turns into entities.
 
 | Kind | Ids / names |
 |------|-------------|
@@ -90,7 +100,9 @@ non-entity features; entity nouns become CRUD features the planner turns into en
 | Capability flags | `rest-api` → `api`, `frontend-ui` → `ui` + template, `database` → constraint |
 | Entities | `Todo`, `Task`, `Note`, `Post`, `Comment`, `Product`, `Book` |
 
-`Comment` is standalone (no `postId` relation): `PlanFieldType` has no reference type yet.
+`Comment` matches RU slang (коммента / комменту / …) and EN `commenting` / `commented`
+(not `commentary`). It is standalone (no `postId`): `PlanFieldType` has no reference type yet.
+Planner defaults give Comment a `body` field instead of `title`.
 
 ## Development
 

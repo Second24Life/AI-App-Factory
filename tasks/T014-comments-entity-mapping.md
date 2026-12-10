@@ -4,7 +4,7 @@
 id: T014
 title: Comments entity mapping (intake)
 agent: cursor
-status: review
+status: done
 assignee: cursor
 dependencies: [T010]
 owns:

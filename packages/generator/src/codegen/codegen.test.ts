@@ -104,6 +104,42 @@ describe('buildCodegenContract', () => {
       ['id', 'title', 'createdAt'],
     );
   });
+
+  it('defaults Comment empty fields to body instead of title', () => {
+    const empty: PlanEntity = { name: 'Comment', plural: 'comments', fields: [] };
+    const plan: AppPlan = {
+      version: 1,
+      source: 'heuristic',
+      app: { name: 'X', slug: 'x', description: 'd' },
+      stack: {
+        language: 'typescript',
+        runtime: 'node',
+        packageManager: 'npm',
+        httpFramework: 'hono',
+        uiFramework: null,
+        database: 'memory',
+      },
+      modules: [
+        { id: 'core', title: 'Core', kind: 'core', featureIds: [], entities: [] },
+        {
+          id: 'comments',
+          title: 'Comments',
+          kind: 'crud',
+          featureIds: ['manage-comments'],
+          entities: ['Comment'],
+        },
+      ],
+      entities: [empty],
+      routes: [],
+      files: [],
+      warnings: [],
+    };
+    const contract = buildCodegenContract(plan);
+    assert.deepEqual(
+      contract.crudEntities[0]!.fields.map((field) => field.name),
+      ['id', 'body', 'createdAt'],
+    );
+  });
 });
 
 describe('node-api codegen', () => {
@@ -182,6 +218,41 @@ describe('node-api codegen', () => {
     assert.doesNotMatch(model, /^\s*constructor\?:/m);
     assert.doesNotMatch(model, /^\s*__proto__\??:/m);
   });
+
+  it('builds sample create bodies from required writable fields (no hardcoded title)', async () => {
+    const plan = await planFrom(['Manage comments'], { api: true, ui: false });
+    const comment = plan.entities.find((item) => item.name === 'Comment');
+    assert.ok(comment);
+    assert.ok(!comment.fields.some((field) => field.name === 'title'));
+    assert.ok(comment.fields.some((field) => field.name === 'body'));
+
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const testSource = tree.files['src/server.test.ts'] ?? '';
+    assert.match(testSource, /body:\s*'Hello'/);
+    assert.doesNotMatch(testSource, /title:\s*'Hello'/);
+    assert.match(tree.files['src/models/comments.ts'] ?? '', /body:/);
+  });
+
+  it('sample create body works for an entity that only has text (no title)', async () => {
+    const plan = await planFrom(['Manage notes'], { api: true, ui: false });
+    const note = plan.entities.find((item) => item.name === 'Note');
+    assert.ok(note);
+    note.fields = [
+      { name: 'id', type: 'id', required: true },
+      { name: 'text', type: 'string', required: true },
+      { name: 'createdAt', type: 'date', required: true },
+    ];
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const testSource = tree.files['src/server.test.ts'] ?? '';
+    assert.match(testSource, /text:\s*'Hello'/);
+    assert.doesNotMatch(testSource, /title:\s*'Hello'/);
+  });
 });
 
 describe('vite-react codegen', () => {
@@ -230,5 +301,33 @@ describe('vite-react codegen', () => {
     assert.ok(manifest.codegen.featureTodos.length >= 1);
     assert.match(tree.files['README.md'] ?? '', /TODO \(ungenerated features\)/);
     assert.equal(tree.files['src/pages/LoginPage.tsx'], undefined);
+  });
+
+  it('LoginPage uses api.login/register when VITE_API_BASE is set; stubLogin otherwise', async () => {
+    const plan = await planFrom(['User login', 'Manage todos'], { api: true, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
+    assert.match(login, /import \* as api from '\.\.\/api\/client'/);
+    assert.match(login, /VITE_API_BASE/);
+    assert.match(login, /api\.register/);
+    assert.match(login, /api\.login/);
+    assert.match(login, /saveSession\(session\)/);
+    assert.match(login, /stubLogin/);
+    assert.match(tree.files['src/auth/session.ts'] ?? '', /export function stubLogin/);
+  });
+
+  it('LoginPage stays on stubLogin when api surface is off', async () => {
+    const plan = await planFrom(['User login'], { api: false, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
+    assert.match(login, /stubLogin/);
+    assert.doesNotMatch(login, /api\.login/);
+    assert.equal(tree.files['src/api/client.ts'], undefined);
   });
 });

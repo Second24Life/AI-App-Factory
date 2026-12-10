@@ -111,8 +111,8 @@ function extractFromText(text: string, source: FeatureExtraction['source']): Fea
 }
 
 /**
- * True when some pattern matches and the match is not preceded by a simple
- * negation («без …», "no …", "without …", "not …") within a short same-clause window.
+ * True when some pattern matches and the match is not negated (pre- or post-negation
+ * within the same clause). Shared by all entity / capability rules.
  */
 export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boolean {
   for (const pattern of patterns) {
@@ -120,7 +120,7 @@ export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boo
     const global = new RegExp(pattern.source, flags);
     for (const match of text.matchAll(global)) {
       const index = match.index ?? 0;
-      if (!isNegatedAt(text, index)) return true;
+      if (!isNegatedAt(text, index, match[0].length)) return true;
     }
   }
   return false;
@@ -151,38 +151,130 @@ const NEGATION_BRIDGES = new Set([
   'никаких',
 ]);
 
+/** Coordinating conjunctions that continue a negated list after «без» / no / without. */
+const LIST_CONJUNCTIONS = new Set(['и', 'and', 'or', 'или', 'либо']);
+
 /**
- * Look behind the match for «без» / without / no / not within the previous 1–3
- * tokens of the same clause. Only bridge modifiers may sit between the cue and
- * the match (so «без авторизации для учёта задач» still yields Task).
- * Clause boundaries: punctuation and `но` / `but` / `с` / `со` / `with`.
+ * Tokens that end a pre-negation span (purpose / contrast / infinitive), so
+ * «без авторизации для учёта задач» and «без авторизации, только заметки»
+ * still yield Task / Note. Commas alone do **not** end the span (coordinated lists).
  */
-function isNegatedAt(text: string, matchIndex: number): boolean {
+const SCOPE_STOPPERS = new Set(['для', 'to', 'только', 'лишь', 'only', 'just']);
+
+/** Relative / subordinating words that start a new phrase after a negation cue. */
+const SUBORDINATORS = new Set([
+  'которые',
+  'который',
+  'которая',
+  'которое',
+  'которых',
+  'that',
+  'which',
+  'who',
+  'where',
+  'when',
+]);
+
+/**
+ * Look behind / ahead of the match for negation in the same clause:
+ * - pre: «без …», without / no / not, including coordinated lists and «без возможности»
+ * - special: "no need for X"
+ * - post: «X нет», «X не нужны», "no need" handled pre-side
+ */
+function isNegatedAt(text: string, matchIndex: number, matchLength: number): boolean {
+  if (isPostNegated(text, matchIndex, matchLength)) return true;
+  return isPreNegated(text, matchIndex);
+}
+
+function isPreNegated(text: string, matchIndex: number): boolean {
   const before = text.slice(0, matchIndex);
   const clause = before.slice(clauseStartIndex(before));
   const words = clause.match(/[\p{L}\p{N}]+/gu) ?? [];
   if (words.length === 0) return false;
 
-  // Negation cue must fall inside the last 3 tokens; bridges fill the gap.
-  const windowStart = Math.max(0, words.length - 3);
-  for (let i = words.length - 1; i >= windowStart; i--) {
-    if (!/^(?:без|without|no|not)$/iu.test(words[i]!)) continue;
-    const between = words.slice(i + 1);
-    if (between.every((word) => NEGATION_BRIDGES.has(word.toLowerCase()))) {
-      return true;
+  for (let i = words.length - 1; i >= 0; i--) {
+    const cue = words[i]!.toLowerCase();
+    if (!/^(?:без|without|no|not)$/iu.test(cue)) continue;
+
+    let between = words.slice(i + 1).map((word) => word.toLowerCase());
+
+    // «без возможности X»
+    if (cue === 'без' && between[0] !== undefined && /^возможност/iu.test(between[0])) {
+      between = between.slice(1);
     }
+
+    // "no need for X"
+    if (cue === 'no' && between[0] === 'need' && between[1] === 'for') {
+      between = between.slice(2);
+    }
+
+    if (isNegationGap(between)) return true;
   }
+  return false;
+}
+
+/**
+ * Tokens between a negation cue and the match may be bridges, list conjunctions,
+ * and other list-item / multi-word-head words — but not purpose stoppers or subordinators.
+ * Empty gap (cue immediately before match) is always ok.
+ */
+function isNegationGap(between: string[]): boolean {
+  if (between.length === 0) return true;
+  if (between.every((word) => NEGATION_BRIDGES.has(word) || LIST_CONJUNCTIONS.has(word))) {
+    return true;
+  }
+  for (const word of between) {
+    if (SCOPE_STOPPERS.has(word) || SUBORDINATORS.has(word)) return false;
+  }
+  return true;
+}
+
+/** Post-negation in the same clause: «комментариев нет», «комментарии не нужны». */
+function isPostNegated(text: string, matchIndex: number, matchLength: number): boolean {
+  const after = text.slice(matchIndex + matchLength);
+  const clause = after.slice(0, clauseEndLength(after));
+  const words = clause.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.length === 0) return false;
+
+  const first = words[0]!.toLowerCase();
+  if (first === 'нет') return true;
+
+  if (first === 'не' && words[1] !== undefined) {
+    const second = words[1].toLowerCase();
+    if (/^нужн/iu.test(second) || /^требу/iu.test(second)) return true;
+  }
+
+  // "… are not needed" / "… is not needed" / "… not needed"
+  const joined = words.slice(0, 4).map((word) => word.toLowerCase());
+  if (joined[0] === 'not' && joined[1] !== undefined && /^needed$/iu.test(joined[1])) return true;
+  if (
+    (joined[0] === 'are' || joined[0] === 'is') &&
+    joined[1] === 'not' &&
+    joined[2] !== undefined &&
+    /^needed$/iu.test(joined[2])
+  ) {
+    return true;
+  }
+
   return false;
 }
 
 /** Index after the last clause boundary in `before` (punctuation or stop word). */
 function clauseStartIndex(before: string): number {
   let start = 0;
-  const boundary = /[.!?;,:]|[^\p{L}\p{N}](?:но|but|с|со|with)(?=[^\p{L}\p{N}]|$)/giu;
+  // `. ` style ends, contrast «но»/but, and positive «с»/with reopen scope.
+  const boundary = /[.!?;]|[^\p{L}\p{N}](?:но|but|с|со|with)(?=[^\p{L}\p{N}]|$)/giu;
   for (const match of before.matchAll(boundary)) {
     start = (match.index ?? 0) + match[0].length;
   }
   return start;
+}
+
+/** How many characters of `after` stay in the current clause. */
+function clauseEndLength(after: string): number {
+  const boundary = /[.!?;]|[^\p{L}\p{N}](?:но|but|с|со|with)(?=[^\p{L}\p{N}]|$)/iu;
+  const match = boundary.exec(after);
+  return match ? match.index : after.length;
 }
 
 function detectDatabase(text: string): string {

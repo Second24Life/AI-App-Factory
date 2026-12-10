@@ -1,5 +1,12 @@
 import { escapeTsString } from './identifiers.js';
-import { renderInterfaceFields, tsTypeFor, writableFields } from './ts-types.js';
+import {
+  renderInterfaceFields,
+  renderSampleCreateObject,
+  sampleCreateFields,
+  sampleValueLiteral,
+  tsTypeFor,
+  writableFields,
+} from './ts-types.js';
 import type { CodegenContract, CodegenEntity, CodegenField } from './types.js';
 
 /**
@@ -677,17 +684,22 @@ function renderServerTest(contract: CodegenContract): string {
 
 function renderOpenCrudTests(entity: CodegenEntity): string[] {
   const base = `/api/${entity.plural}`;
+  const createObject = renderSampleCreateObject(entity.fields);
+  const primary = sampleCreateFields(entity.fields)[0]!;
+  const createAssert = sampleValueLiteral(primary, 'create');
+  const patchObject = `{\n    ${primary.name}: ${sampleValueLiteral(primary, 'patch')},\n  }`;
+  const patchAssert = sampleValueLiteral(primary, 'patch');
   return [
     '',
     `test('CRUD ${entity.plural} create/list/get/patch/delete', async () => {`,
     `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(created.status, 201);`,
-    `  const item = (await created.json()) as { id: string; title: string };`,
-    `  assert.equal(item.title, 'Hello');`,
+    `  const item = (await created.json()) as { id: string; ${primary.name}: ${tsTypeFor(primary.type)} };`,
+    `  assert.equal(item.${primary.name}, ${createAssert});`,
     '',
     `  const listed = await fetch(\`\${baseUrl}${base}\`);`,
     `  assert.equal(listed.status, 200);`,
@@ -699,10 +711,10 @@ function renderOpenCrudTests(entity: CodegenEntity): string[] {
     `  const patched = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
     `    method: 'PATCH',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Updated' }),`,
+    `    body: JSON.stringify(${patchObject}),`,
     `  });`,
     `  assert.equal(patched.status, 200);`,
-    `  assert.equal(((await patched.json()) as { title: string }).title, 'Updated');`,
+    `  assert.equal(((await patched.json()) as { ${primary.name}: ${tsTypeFor(primary.type)} }).${primary.name}, ${patchAssert});`,
     '',
     `  const deleted = await fetch(\`\${baseUrl}${base}/\${item.id}\`, { method: 'DELETE' });`,
     `  assert.equal(deleted.status, 204);`,
@@ -717,13 +729,14 @@ function renderOpenCrudTests(entity: CodegenEntity): string[] {
 
 function renderAuthCrudTests(entity: CodegenEntity): string[] {
   const base = `/api/${entity.plural}`;
+  const createObject = renderSampleCreateObject(entity.fields);
   return [
     '',
     `test('POST ${entity.plural} without token returns 401', async () => {`,
     `  const res = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Nope' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(res.status, 401);`,
     `});`,
@@ -751,7 +764,7 @@ function renderAuthCrudTests(entity: CodegenEntity): string[] {
     `      'content-type': 'application/json',`,
     `      authorization: \`Bearer \${token}\`,`,
     `    },`,
-    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(created.status, 201);`,
     `  const item = (await created.json()) as { id: string };`,

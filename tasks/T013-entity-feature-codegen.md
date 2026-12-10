@@ -4,7 +4,7 @@
 id: T013
 title: Entity / feature codegen into templates
 agent: cursor
-status: review
+status: done
 assignee: cursor
 dependencies: [T011]
 owns:

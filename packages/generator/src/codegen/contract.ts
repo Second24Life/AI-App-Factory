@@ -20,9 +20,19 @@ const DEFAULT_FIELDS: ReadonlyArray<{ name: string; type: PlanFieldType; require
   { name: 'createdAt', type: 'date', required: true },
 ];
 
+const COMMENT_DEFAULT_FIELDS: ReadonlyArray<{
+  name: string;
+  type: PlanFieldType;
+  required: boolean;
+}> = [
+  { name: 'id', type: 'id', required: true },
+  { name: 'body', type: 'string', required: true },
+  { name: 'createdAt', type: 'date', required: true },
+];
+
 /**
  * Build a deterministic codegen contract from an `AppPlan`.
- * Empty entity fields get id / title / createdAt defaults.
+ * Empty entity fields get id / title / createdAt defaults (Comment → body).
  * Capability modules (`kind: 'feature'`) become TODOs — never fake entities.
  */
 export function buildCodegenContract(plan: AppPlan): CodegenContract {
@@ -71,7 +81,7 @@ function toCodegenEntity(
   const pluralVar = toCamelIdentifier(plural.replace(/-/g, '_'), `${varName}s`);
 
   const sourceFields =
-    entity.fields.length > 0 ? ensureCoreFields(entity.fields) : defaultPlanFields();
+    entity.fields.length > 0 ? ensureCoreFields(entity.fields, name) : defaultPlanFields(name);
   const usedFieldNames = new Set<string>();
   const fields = sourceFields.map((field) => toCodegenField(field, usedFieldNames));
 
@@ -98,15 +108,23 @@ function toCodegenField(field: PlanField, used: Set<string>): CodegenField {
   };
 }
 
-function defaultPlanFields(): PlanField[] {
-  return DEFAULT_FIELDS.map((field) => ({ ...field }));
+function defaultPlanFields(entityName: string): PlanField[] {
+  const defaults = entityName === 'Comment' ? COMMENT_DEFAULT_FIELDS : DEFAULT_FIELDS;
+  return defaults.map((field) => ({ ...field }));
 }
 
-/** Ensure id / title / createdAt exist even when the plan lists a partial field set. */
-function ensureCoreFields(fields: PlanField[]): PlanField[] {
+/**
+ * Ensure id / content / createdAt exist even when the plan lists a partial field set.
+ * Content may be `title`, `body`, or `text` — do not force-add `title` when another is present.
+ */
+function ensureCoreFields(fields: PlanField[], entityName: string): PlanField[] {
   const names = new Set(fields.map((field) => field.name));
   const merged = [...fields];
-  for (const core of DEFAULT_FIELDS) {
+  const hasContent = names.has('title') || names.has('body') || names.has('text');
+  const defaults = entityName === 'Comment' ? COMMENT_DEFAULT_FIELDS : DEFAULT_FIELDS;
+  for (const core of defaults) {
+    if (core.name === 'title' && hasContent) continue;
+    if (core.name === 'body' && hasContent) continue;
     if (!names.has(core.name)) {
       merged.push({ ...core });
     }

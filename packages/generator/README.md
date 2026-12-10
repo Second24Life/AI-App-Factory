@@ -68,9 +68,12 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
 | Template | Per CRUD entity | Auth (`kind: 'auth'`) | Other |
 |----------|-----------------|------------------------|-------|
 | `node-api` | `src/models/`, `src/repos/`, `src/routes/` + REST list/get/create/update/delete with validation | register/login + Bearer middleware on write routes | Rewrites `src/server.ts` |
-| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login page + localStorage session stub | Typed `src/api/client.ts` when `plan.api` / HTTP stack is on |
+| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login page + localStorage session; remote `api.login`/`register` when `VITE_API_BASE` is set, else `stubLogin` | Typed `src/api/client.ts` when `plan.api` / HTTP stack is on |
 
-- Empty entity `fields` → defaults `id`, `title`, `createdAt` (also ensured if missing).
+- Empty entity `fields` → defaults `id`, `title`, `createdAt` (Comment → `body` instead of
+  `title`; also ensured if missing). Content may be `title` / `body` / `text`.
+- `node-api` `server.test.ts` builds create/patch JSON from each entity’s required writable
+  fields (type-appropriate samples) — not a hardcoded `{ title: 'Hello' }`.
 - Modules with `kind: 'feature'` (e.g. `search`, `file-upload`) become **TODO** entries in
   README + `plan-manifest.json` `codegen.featureTodos` — never fake entities.
 - Identifiers: Cyrillic transliteration / safe fallbacks; display labels kept and escaped

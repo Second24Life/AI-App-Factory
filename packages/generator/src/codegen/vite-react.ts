@@ -25,7 +25,7 @@ export function applyViteReactCodegen(
 
   if (contract.hasAuth) {
     files['src/auth/session.ts'] = renderAuthSession();
-    files['src/pages/LoginPage.tsx'] = renderLoginPage();
+    files['src/pages/LoginPage.tsx'] = renderLoginPage(contract.hasApi);
   }
 
   if (contract.hasApi) {
@@ -526,11 +526,65 @@ function renderAuthSession(): string {
   ].join('\n');
 }
 
-function renderLoginPage(): string {
-  return [
+function renderLoginPage(hasApi: boolean): string {
+  const imports = [
     `import { useState, type FormEvent } from 'react';`,
     '',
-    `import { stubLogin, type AuthSession } from '../auth/session';`,
+    `import { saveSession, stubLogin, type AuthSession } from '../auth/session';`,
+  ];
+  if (hasApi) {
+    imports.push(`import * as api from '../api/client';`);
+  }
+
+  const remoteSubmit = hasApi
+    ? [
+        `  async function onSubmit(event: FormEvent): Promise<void> {`,
+        `    event.preventDefault();`,
+        `    setError(null);`,
+        `    const base = import.meta.env.VITE_API_BASE;`,
+        `    if (typeof base === 'string' && base.trim() !== '') {`,
+        `      try {`,
+        `        try {`,
+        `          await api.register(email, password);`,
+        `        } catch {`,
+        `          // Already registered — continue with login.`,
+        `        }`,
+        `        const { token } = await api.login(email, password);`,
+        `        const session = { token, email: email.trim().toLowerCase() };`,
+        `        saveSession(session);`,
+        `        api.configureApiClient({ token });`,
+        `        onSuccess(session);`,
+        `      } catch (err) {`,
+        `        setError(err instanceof Error ? err.message : 'Login failed');`,
+        `      }`,
+        `      return;`,
+        `    }`,
+        `    const result = stubLogin(email, password);`,
+        `    if ('error' in result) {`,
+        `      setError(result.error);`,
+        `      return;`,
+        `    }`,
+        `    onSuccess(result);`,
+        `  }`,
+      ]
+    : [
+        `  function onSubmit(event: FormEvent): void {`,
+        `    event.preventDefault();`,
+        `    const result = stubLogin(email, password);`,
+        `    if ('error' in result) {`,
+        `      setError(result.error);`,
+        `      return;`,
+        `    }`,
+        `    onSuccess(result);`,
+        `  }`,
+      ];
+
+  const hint = hasApi
+    ? `Auth: set VITE_API_BASE to use real register/login tokens; otherwise the local stub accepts any email/password.`
+    : `Auth stub — any email/password works locally.`;
+
+  return [
+    ...imports,
     '',
     `export interface LoginPageProps {`,
     `  onSuccess: (session: AuthSession) => void;`,
@@ -541,20 +595,12 @@ function renderLoginPage(): string {
     `  const [password, setPassword] = useState('');`,
     `  const [error, setError] = useState<string | null>(null);`,
     '',
-    `  function onSubmit(event: FormEvent): void {`,
-    `    event.preventDefault();`,
-    `    const result = stubLogin(email, password);`,
-    `    if ('error' in result) {`,
-    `      setError(result.error);`,
-    `      return;`,
-    `    }`,
-    `    onSuccess(result);`,
-    `  }`,
+    ...remoteSubmit,
     '',
     `  return (`,
     `    <section>`,
     `      <h2>Login</h2>`,
-    `      <form onSubmit={onSubmit} className="stack">`,
+    `      <form onSubmit={(event) => void onSubmit(event)} className="stack">`,
     `        <label>`,
     `          Email`,
     `          <input`,
@@ -576,7 +622,7 @@ function renderLoginPage(): string {
     `        {error !== null ? <p className="error">{error}</p> : null}`,
     `        <button type="submit">Sign in</button>`,
     `      </form>`,
-    `      <p className="muted">Auth stub — any email/password works locally.</p>`,
+    `      <p className="muted">${hint}</p>`,
     `    </section>`,
     `  );`,
     `}`,

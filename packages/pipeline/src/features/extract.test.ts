@@ -85,6 +85,10 @@ describe('RulesFeatureExtractor', () => {
       'один комментарий под постом',
       'список комментариев',
       'комменты к статьям',
+      'добавь коммента к посту',
+      'ответь на комменту',
+      'под постом с комментом',
+      'в комменте ошибка',
     ]) {
       const result = await extractor.extract(prompt);
       assert.ok(result.entities.includes('Comment'), prompt);
@@ -93,6 +97,17 @@ describe('RulesFeatureExtractor', () => {
         prompt,
       );
     }
+  });
+
+  it('maps EN commenting/commented without matching commentary', async () => {
+    const commenting = await extractor.extract('A blog with a commenting system');
+    assert.ok(commenting.entities.includes('Comment'));
+    const commented = await extractor.extract('Users commented under posts');
+    assert.ok(commented.entities.includes('Comment'));
+    assert.ok(commented.entities.includes('Post'));
+    const commentary = await extractor.extract('Write a commentary on books');
+    assert.ok(!commentary.entities.includes('Comment'));
+    assert.ok(commentary.entities.includes('Book'));
   });
 });
 
@@ -257,6 +272,83 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       expectDatabase: 'PostgreSQL',
       expectFeatureIds: ['file-upload'],
       forbidFeatureIds: ['store', 'rest-api', 'frontend-ui', 'database'],
+    },
+    // Coordinated-list negation (shared across entities / features)
+    {
+      prompt: 'Блог без лайков и комментариев',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Приложение без лайков, комментариев и поиска',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments', 'search'],
+    },
+    {
+      prompt: 'A blog with no likes or comments',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Notes app without search and file uploads',
+      expectEntities: ['Note'],
+      expectFeatureIds: ['manage-notes'],
+      forbidFeatureIds: ['search', 'file-upload'],
+    },
+    {
+      prompt: 'Сайт без возможности комментариев',
+      expectEntities: [],
+      expectUi: true,
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Блог: посты есть, комментариев нет',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Нужны посты, комментарии не нужны',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Blog posts with no need for comments',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'API with no file uploads',
+      expectEntities: [],
+      expectApi: true,
+      forbidFeatureIds: ['file-upload'],
+    },
+    // Clause boundaries reopen scope
+    {
+      prompt: 'Блог без лайков, но с комментариями',
+      expectEntities: ['Post', 'Comment'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'Notes without search. Comments are welcome',
+      expectEntities: ['Note', 'Comment'],
+      expectFeatureIds: ['manage-notes', 'manage-comments'],
+      forbidFeatureIds: ['search'],
+    },
+    // Positive controls — negation must not over-suppress
+    {
+      prompt: 'Блог с постами и комментариями',
+      expectEntities: ['Post', 'Comment'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'Notes app with search and file uploads',
+      expectEntities: ['Note'],
+      expectFeatureIds: ['manage-notes', 'search', 'file-upload'],
+    },
+    {
+      prompt: 'commenting system for posts',
+      expectEntities: ['Post', 'Comment'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
     },
   ];
 

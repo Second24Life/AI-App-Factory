@@ -188,6 +188,35 @@ describe('planApp — never-entity capability modules', () => {
   });
 });
 
+describe('planApp — Comment entity defaults', () => {
+  it('uses body instead of title for Comment; other entities keep title', async () => {
+    const spec = normalizeSpec({
+      name: 'Blog',
+      description: 'Posts and comments',
+      features: [
+        { id: 'manage-posts', title: 'Manage posts' },
+        { id: 'manage-comments', title: 'Manage comments' },
+      ],
+      api: true,
+      ui: false,
+    });
+    const plan = await planApp(spec);
+    const post = plan.entities.find((entity) => entity.name === 'Post');
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(post);
+    assert.ok(comment);
+    assert.deepEqual(
+      post.fields.map((field) => field.name),
+      ['id', 'title', 'createdAt', 'updatedAt'],
+    );
+    assert.deepEqual(
+      comment.fields.map((field) => field.name),
+      ['id', 'body', 'createdAt', 'updatedAt'],
+    );
+    assert.equal(comment.fields.find((field) => field.name === 'body')?.type, 'string');
+  });
+});
+
 describe('planApp — LlmPort injection', () => {
   const fields = {
     entities: [
