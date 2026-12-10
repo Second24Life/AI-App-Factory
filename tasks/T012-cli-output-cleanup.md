@@ -40,7 +40,7 @@ Template-based generation (T011); changing CLI flag names; writing outside `pack
 
 ## Report
 
-- **PR:** (filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/14
 - **Summary:** Added safe `outDir` helpers; fail-fast check before expensive stages; `--force` clears stale tree after successful validation.
 - **Blocked by:** none
-- **Notes for orchestrator:** T011 may land in parallel; this PR only touches pipeline + tasks board.
+- **Notes for orchestrator:** T011 may land in parallel; this PR only touches pipeline + tasks board. `npm run ci` and `npm run test:e2e` green locally.
