@@ -78,6 +78,22 @@ describe('RulesFeatureExtractor', () => {
     assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
     assert.ok(result.entities.includes('Task'));
   });
+
+  it('maps RU comment inflections and slang to Comment', async () => {
+    for (const prompt of [
+      'нужны комментарии',
+      'один комментарий под постом',
+      'список комментариев',
+      'комменты к статьям',
+    ]) {
+      const result = await extractor.extract(prompt);
+      assert.ok(result.entities.includes('Comment'), prompt);
+      assert.ok(
+        result.features.some((f) => typeof f !== 'string' && f.id === 'manage-comments'),
+        prompt,
+      );
+    }
+  });
 });
 
 describe('RulesFeatureExtractor — match table (true / false positives)', () => {
@@ -107,10 +123,42 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
     },
     {
       prompt: 'Сайт блога: посты, комментарии',
-      expectEntities: ['Post'],
+      expectEntities: ['Post', 'Comment'],
       expectUi: true,
       expectApi: true,
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
       forbidFeatureIds: ['frontend-ui', 'rest-api'],
+    },
+    {
+      prompt: 'Blog with posts and comments, with auth',
+      expectEntities: ['Post', 'Comment'],
+      expectAuth: true,
+      expectFeatureIds: ['manage-posts', 'manage-comments', 'auth'],
+    },
+    {
+      prompt: 'Приложение с комментариями к постам',
+      expectEntities: ['Post', 'Comment'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'Сайт блога без комментариев',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'A blog with no comments',
+      expectEntities: ['Post'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Write a commentary on books',
+      expectEntities: ['Book'],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'Коммерческий калькулятор расходов',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments'],
     },
     {
       prompt: 'Нужна страница поиска постов',

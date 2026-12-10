@@ -245,6 +245,18 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     ],
   },
   {
+    name: 'Comment',
+    featureId: 'manage-comments',
+    featureTitle: 'Manage comments',
+    // Standalone entity: PlanFieldType has no relation/reference, so no postId
+    // is wired even when Post is also present (T014).
+    patterns: [
+      /\bcomments?\b/i,
+      // комментарий / … / комментариев; slang комменты / комментов …
+      uWord('коммент(?:арий|ария|арию|арием|арии|ариев|ариям|ариями|ариях|ы|ов|ам|ами|ах)?'),
+    ],
+  },
+  {
     name: 'Product',
     featureId: 'manage-products',
     featureTitle: 'Manage products',
