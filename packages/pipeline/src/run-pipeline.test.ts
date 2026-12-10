@@ -58,32 +58,83 @@ describe('intakeFromPrompt', () => {
 });
 
 describe('intake → planApp entity contract', () => {
-  async function planEntities(prompt: string): Promise<string[]> {
-    const { spec } = await intakeFromPrompt(prompt);
+  async function planFromPrompt(prompt: string) {
+    const { spec, extraction } = await intakeFromPrompt(prompt);
     const plan = await planApp(spec);
+    return { spec, extraction, plan };
+  }
+
+  async function planEntities(prompt: string): Promise<string[]> {
+    const { plan } = await planFromPrompt(prompt);
     return plan.entities.map((entity) => entity.name).sort();
   }
 
-  it('React/Postgres capability prompt has no fake capability entities', async () => {
-    const names = await planEntities(
+  it('React/Postgres capability prompt has file-upload feature module and no fake entities', async () => {
+    const { plan, extraction } = await planFromPrompt(
       'React dashboard with file upload and a REST API backed by Postgres',
     );
+    const names = plan.entities.map((entity) => entity.name).sort();
     assert.equal(names.length, 0);
-    for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Database']) {
+    for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Upload', 'Store', 'Database']) {
       assert.equal(names.includes(fake), false, fake);
     }
+    assert.ok(extraction.features.some((f) => typeof f !== 'string' && f.id === 'file-upload'));
+    const upload = plan.modules.find((module) => module.id === 'file-upload');
+    assert.ok(upload, 'expected file-upload module');
+    assert.equal(upload?.kind, 'feature');
   });
 
-  it('blog site prompt yields Post', async () => {
-    const names = await planEntities('Сайт блога: посты, комментарии');
-    assert.ok(names.includes('Post'));
-    assert.ok(!names.includes('FrontendUi'));
+  it('blog site prompt yields Post and defaults api true despite UI', async () => {
+    const { plan, extraction } = await planFromPrompt('Сайт блога: посты, комментарии');
+    assert.ok(plan.entities.some((entity) => entity.name === 'Post'));
+    assert.ok(!plan.entities.some((entity) => entity.name === 'FrontendUi'));
+    assert.equal(extraction.ui, true);
+    assert.equal(extraction.api, true);
+    assert.equal(plan.stack.httpFramework !== null, true);
+  });
+
+  it('search page with posts defaults api true', async () => {
+    const { extraction, plan } = await planFromPrompt('Нужна страница поиска постов');
+    assert.equal(extraction.ui, true);
+    assert.equal(extraction.api, true);
+    assert.ok(plan.entities.some((entity) => entity.name === 'Post'));
+    assert.ok(plan.modules.some((module) => module.id === 'search' && module.kind === 'feature'));
   });
 
   it('notes + auth prompt yields Note and User', async () => {
     const names = await planEntities('Приложение для заметок с авторизацией и поиском');
     assert.ok(names.includes('Note'));
     assert.ok(names.includes('User'));
+  });
+
+  it('negated upload keeps auth; note app without search stays auth-free for bare accounts', async () => {
+    const uploadOff = await planFromPrompt('Сервис без загрузки файлов, со входом');
+    assert.ok(uploadOff.plan.entities.some((entity) => entity.name === 'User'));
+    assert.ok(!uploadOff.plan.modules.some((module) => module.id === 'file-upload'));
+    assert.ok(!uploadOff.plan.entities.some((entity) => entity.name === 'FileUpload'));
+
+    const notes = await planFromPrompt('A note-taking app without search but with accounts');
+    assert.ok(notes.plan.entities.some((entity) => entity.name === 'Note'));
+    assert.ok(!notes.plan.modules.some((module) => module.id === 'search'));
+    assert.ok(!notes.plan.entities.some((entity) => entity.name === 'User'));
+  });
+
+  it('entity negation: app without posts has no Post; bare blog may still imply Post', async () => {
+    const noPosts = await planEntities('Приложение без постов и без статей');
+    assert.ok(!noPosts.includes('Post'));
+
+    // Documented choice: «блог» still matches the Post entity rule.
+    const blogNoPosts = await planEntities('Блог без постов');
+    assert.ok(blogNoPosts.includes('Post'));
+  });
+
+  it('login-context accounts enable auth; bank accounts do not', async () => {
+    const login = await planEntities('sign up for an account to save notes');
+    assert.ok(login.includes('User'));
+    assert.ok(login.includes('Note'));
+
+    const bank = await planEntities('Bank accounts tracker');
+    assert.ok(!bank.includes('User'));
   });
 });
 

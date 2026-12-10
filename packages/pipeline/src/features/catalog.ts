@@ -45,8 +45,8 @@ export interface FeatureRule {
   id: string;
   /**
    * English title when `effect` is `spec-feature`.
-   * For file-upload / search the **emitted feature id** must be a planner verb
-   * (`upload`, `search`) so `entityFromFeature` returns null (plain `feature` module).
+   * Capability ids such as `file-upload` / `search` are listed in the planner
+   * `NEVER_ENTITY_FEATURE_IDS` set so they stay plain `feature` modules.
    */
   title: string;
   /** Emitted `AppSpec.features[].id` when `effect` is `spec-feature` (defaults to `id`). */
@@ -77,7 +77,7 @@ export interface EntityRule {
  * | auth | spec-feature | login, signup / вход, регистрация |
  * | rest-api | api-flag | rest api, endpoints / эндпоинт, апи |
  * | frontend-ui | ui-flag | react, frontend / интерфейс, сайт |
- * | file-upload | spec-feature (`upload`) | file upload / загрузка файлов |
+ * | file-upload | spec-feature (`file-upload`) | file upload / загрузка файлов |
  * | search | spec-feature | search / поиск, фильтр |
  * | database | database constraint | postgres, sqlite / база данных |
  */
@@ -92,8 +92,10 @@ export const FEATURE_RULES: readonly FeatureRule[] = [
       /\blog\s*-?\s*(?:in|out)\b/i,
       /\bsign\s*-?\s*(?:in|up)\b/i,
       /\bregister(?:ation)?\b/i,
-      // "user accounts" — bare "accounts" matches "bank accounts" (false positive).
+      // Login-context "accounts" only — bare "accounts" matches "bank accounts".
       /\buser\s+accounts?\b/i,
+      /\bsign\s*-?\s*up\s+for\s+(?:an\s+)?accounts?\b/i,
+      /\bcreate\s+(?:an\s+)?accounts?\b/i,
       /авторизац/i,
       /аутентификац/i,
       uWord('вход(?:е|а|у|ом)?'),
@@ -101,6 +103,7 @@ export const FEATURE_RULES: readonly FeatureRule[] = [
       /аккаунт/i,
       /учётн\S*\s+запис/i,
       /учетн\S*\s+запис/i,
+      /личн\S*\s+кабинет/i,
     ],
   },
   {
@@ -151,9 +154,6 @@ export const FEATURE_RULES: readonly FeatureRule[] = [
   },
   {
     id: 'file-upload',
-    // Planner LEADING_VERBS include `store` (not `upload`) → entityFromFeature is null
-    // so this stays a plain `feature` module, not a FileUpload/Upload entity.
-    specId: 'store',
     title: 'File upload',
     description: 'Upload and store user files',
     effect: 'spec-feature',
@@ -234,6 +234,8 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     name: 'Post',
     featureId: 'manage-posts',
     featureTitle: 'Manage posts',
+    // Note: bare «блог» / "blog" still implies Post even when «постов» is negated
+    // (e.g. «Блог без постов»). Documented T010 choice — negation applies per match.
     patterns: [
       /\bposts?\b/i,
       /\bblogs?\b/i,

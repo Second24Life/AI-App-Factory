@@ -33,7 +33,8 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | ready |
 | [T007](./T007-pipeline-orchestrator.md) | Pipeline orchestrator wiring | Cursor | T001–T004 stubs | done |
 | [T008](./T008-e2e-smoke-harness.md) | E2E smoke harness | Cursor | T005, T007 | done |
-| [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | review |
+| [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | done |
+| [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | review |
 
 \*T002–T004 can start in parallel once T001’s exported types land (or against agreed stub interfaces in the same PR series). Prefer merging T001 first.
 
