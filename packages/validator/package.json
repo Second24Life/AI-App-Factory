@@ -1,0 +1,18 @@
+{
+  "name": "@aaf/validator",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI App Factory validator: writes a generated tree to a temp dir and runs allowlisted build steps",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  }
+}

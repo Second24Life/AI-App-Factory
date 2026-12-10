@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import { DEFAULT_OUT_DIR, parseCliArgs } from './args.js';
+
+describe('parseCliArgs', () => {
+  it('returns help for --help / -h, even with other args', () => {
+    assert.deepEqual(parseCliArgs(['--help']), { command: 'help' });
+    assert.deepEqual(parseCliArgs(['-h', 'some idea']), { command: 'help' });
+  });
+
+  it('returns version for --version / -v', () => {
+    assert.deepEqual(parseCliArgs(['--version']), { command: 'version' });
+    assert.deepEqual(parseCliArgs(['-v']), { command: 'version' });
+  });
+
+  it('accepts a positional description (joined across words)', () => {
+    assert.deepEqual(parseCliArgs(['A', 'todo', 'app']), {
+      command: 'run',
+      prompt: { kind: 'positional', text: 'A todo app' },
+      outDir: DEFAULT_OUT_DIR,
+      json: false,
+    });
+  });
+
+  it('accepts --prompt, --out and --json', () => {
+    assert.deepEqual(parseCliArgs(['--prompt', '  A blog  ', '-o', 'build/blog', '--json']), {
+      command: 'run',
+      prompt: { kind: 'flag', text: 'A blog' },
+      outDir: 'build/blog',
+      json: true,
+    });
+  });
+
+  it('accepts --prompt-file', () => {
+    const parsed = parseCliArgs(['-f', 'idea.txt']);
+    assert.equal(parsed.command, 'run');
+    assert.deepEqual(parsed.command === 'run' && parsed.prompt, { kind: 'file', path: 'idea.txt' });
+  });
+
+  it('rejects a missing description', () => {
+    const parsed = parseCliArgs(['--json']);
+    assert.equal(parsed.command, 'error');
+    assert.equal(parsed.command === 'error' && parsed.json, true);
+  });
+
+  it('rejects multiple description sources', () => {
+    assert.equal(parseCliArgs(['--prompt', 'a', 'b']).command, 'error');
+    assert.equal(parseCliArgs(['--prompt', 'a', '--prompt-file', 'x.txt']).command, 'error');
+  });
+
+  it('rejects empty --prompt and empty --out', () => {
+    assert.equal(parseCliArgs(['--prompt', '   ']).command, 'error');
+    assert.equal(parseCliArgs(['idea', '--out', '']).command, 'error');
+  });
+
+  it('rejects unknown options and missing option values without throwing', () => {
+    assert.equal(parseCliArgs(['--bogus', 'idea']).command, 'error');
+    assert.equal(parseCliArgs(['--prompt']).command, 'error');
+  });
+});

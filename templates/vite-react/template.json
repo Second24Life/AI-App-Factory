@@ -1,0 +1,11 @@
+{
+  "id": "vite-react",
+  "description": "Minimal React SPA built with Vite and TypeScript",
+  "placeholders": ["appName", "appTitle", "appDescription"],
+  "commands": {
+    "install": "npm install",
+    "typecheck": "npm run typecheck",
+    "build": "npm run build",
+    "start": "npm start"
+  }
+}
