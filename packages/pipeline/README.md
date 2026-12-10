@@ -77,7 +77,20 @@ Successful results include `extraction` (template, features, entities, `source`,
 CLI `--json` `entities` always come from `plan.entities` (planner output), not a mix of intake hints.
 
 Prototype policy: **no real LLM provider and no network model calls** until a later flag lands.
-Feature catalog: see `src/features/catalog.ts` (RU + EN keywords; Unicode word boundaries).
+
+### Feature / entity catalog (intake)
+
+Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries;
+simple negation via «без» / `no` / `without` / `not`). Capability rules set flags or emit
+non-entity features; entity nouns become CRUD features the planner turns into entities.
+
+| Kind | Ids / names |
+|------|-------------|
+| Spec features | `auth`, `file-upload`, `search` |
+| Capability flags | `rest-api` → `api`, `frontend-ui` → `ui` + template, `database` → constraint |
+| Entities | `Todo`, `Task`, `Note`, `Post`, `Comment`, `Product`, `Book` |
+
+`Comment` is standalone (no `postId` relation): `PlanFieldType` has no reference type yet.
 
 ## Development
 

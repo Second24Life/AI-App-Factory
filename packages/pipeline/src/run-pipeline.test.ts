@@ -85,13 +85,25 @@ describe('intake → planApp entity contract', () => {
     assert.equal(upload?.kind, 'feature');
   });
 
-  it('blog site prompt yields Post and defaults api true despite UI', async () => {
-    const { plan, extraction } = await planFromPrompt('Сайт блога: посты, комментарии');
+  it('blog site prompt yields Post + Comment and defaults api true despite UI', async () => {
+    const { plan, extraction } = await planFromPrompt(
+      'Сайт блога: посты, комментарии, с авторизацией',
+    );
     assert.ok(plan.entities.some((entity) => entity.name === 'Post'));
+    assert.ok(plan.entities.some((entity) => entity.name === 'Comment'));
+    assert.ok(plan.entities.some((entity) => entity.name === 'User'));
     assert.ok(!plan.entities.some((entity) => entity.name === 'FrontendUi'));
+    assert.ok(extraction.entities.includes('Comment'));
+    assert.ok(extraction.features.some((f) => typeof f !== 'string' && f.id === 'manage-comments'));
     assert.equal(extraction.ui, true);
     assert.equal(extraction.api, true);
     assert.equal(plan.stack.httpFramework !== null, true);
+  });
+
+  it('negated comments do not produce a Comment entity', async () => {
+    const names = await planEntities('Сайт блога без комментариев');
+    assert.ok(names.includes('Post'));
+    assert.ok(!names.includes('Comment'));
   });
 
   it('search page with posts defaults api true', async () => {
