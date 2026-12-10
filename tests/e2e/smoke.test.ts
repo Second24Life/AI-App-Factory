@@ -190,6 +190,15 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     await access(path.join(outDir, 'src', 'pages', 'PostListPage.tsx'));
     await access(path.join(outDir, 'src', 'pages', 'LoginPage.tsx'));
     await access(path.join(outDir, 'src', 'api', 'client.ts'));
+
+    const model = await readFile(path.join(outDir, 'src', 'models', 'posts.ts'), 'utf8');
+    assert.match(model, /export interface Post/);
+    const app = await readFile(path.join(outDir, 'src', 'App.tsx'), 'utf8');
+    assert.match(app, /PostListPage/);
+    const client = await readFile(path.join(outDir, 'src', 'api', 'client.ts'), 'utf8');
+    assert.match(client, /createPost\(body: PostInput\)/);
+    const data = await readFile(path.join(outDir, 'src', 'data', 'posts.ts'), 'utf8');
+    assert.match(data, /VITE_API_BASE/);
   });
 
   it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
@@ -218,6 +227,18 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     await access(path.join(outDir, 'src', 'models', 'todos.ts'));
     await access(path.join(outDir, 'src', 'repos', 'todos-repo.ts'));
     await access(path.join(outDir, 'src', 'routes', 'todos.ts'));
+
+    const model = await readFile(path.join(outDir, 'src', 'models', 'todos.ts'), 'utf8');
+    assert.match(model, /export interface Todo/);
+    const server = await readFile(path.join(outDir, 'src', 'server.ts'), 'utf8');
+    assert.match(server, /handleTodoRoutes/);
+    const routes = await readFile(path.join(outDir, 'src', 'routes', 'todos.ts'), 'utf8');
+    assert.match(routes, /Invalid path encoding/);
+    assert.match(routes, /\/api\/todos/);
+    const http = await readFile(path.join(outDir, 'src', 'http.ts'), 'utf8');
+    assert.match(http, /MAX_JSON_BODY_BYTES/);
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /GET \/api\/todos/);
   });
 });
 

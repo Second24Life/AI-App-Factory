@@ -91,6 +91,16 @@ const RESERVED = new Set([
   'as',
   'from',
   'of',
+  // Object.prototype / pollution-sensitive names (break typed `{}` assigns / __proto__).
+  'constructor',
+  '__proto__',
+  'prototype',
+  'toString',
+  'valueOf',
+  'hasOwnProperty',
+  'isPrototypeOf',
+  'propertyIsEnumerable',
+  'toLocaleString',
 ]);
 
 /** Transliterate Cyrillic letters; leave Latin / digits as-is. */
@@ -115,6 +125,12 @@ export function transliterate(input: string): string {
  */
 export function toSafeIdentifier(raw: string, fallback: string): string {
   const latin = transliterate(raw);
+  // Detect pollution-sensitive spellings before underscore stripping (e.g. `__proto__` → `proto`).
+  const lettersOnly = latin.replace(/[^A-Za-z0-9]/g, '').toLowerCase();
+  if (lettersOnly === 'proto' && latin.includes('_')) {
+    return 'proto_';
+  }
+
   let ident = latin
     .replace(/[^A-Za-z0-9_$]+/g, '_')
     .replace(/_+/g, '_')

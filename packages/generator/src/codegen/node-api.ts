@@ -30,6 +30,50 @@ export function applyNodeApiCodegen(
   files['src/http.ts'] = renderHttpHelpers();
   files['src/server.ts'] = renderServer(contract, app);
   files['src/server.test.ts'] = renderServerTest(contract);
+
+  if (files['README.md'] !== undefined) {
+    files['README.md'] = enhanceNodeApiEndpoints(files['README.md'], contract);
+  }
+}
+
+/** Replace or append the Endpoints section with generated CRUD / auth routes. */
+export function enhanceNodeApiEndpoints(readme: string, contract: CodegenContract): string {
+  const lines = [
+    '## Endpoints',
+    '',
+    '- `GET /` — app name and greeting',
+    '- `GET /health` — `{ "status": "ok" }`',
+  ];
+  if (contract.hasAuth) {
+    lines.push(
+      '- `POST /api/auth/register` — create account (stub)',
+      '- `POST /api/auth/login` — obtain Bearer token (stub)',
+      '- `GET /api/auth/me` — current user (Bearer)',
+    );
+  }
+  for (const entity of contract.crudEntities) {
+    const base = `/api/${entity.plural}`;
+    lines.push(
+      `- \`GET ${base}\` — list ${entity.pluralLabel}`,
+      `- \`POST ${base}\` — create ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
+      `- \`GET ${base}/:id\` — get ${entity.label}`,
+      `- \`PATCH ${base}/:id\` — update ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
+      `- \`DELETE ${base}/:id\` — delete ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
+    );
+  }
+  lines.push('');
+
+  const block = `${lines.join('\n')}\n`;
+  const marker = '## Endpoints\n';
+  const start = readme.indexOf(marker);
+  if (start === -1) {
+    const trimmed = readme.replace(/\s+$/, '');
+    return `${trimmed}\n\n${block}`;
+  }
+  const after = readme.slice(start + marker.length);
+  const nextHeading = after.search(/\n## /);
+  const rest = nextHeading === -1 ? '' : after.slice(nextHeading);
+  return `${readme.slice(0, start)}${block.replace(/\n$/, '')}${rest}`;
 }
 
 function renderModel(entity: CodegenEntity): string {
@@ -244,7 +288,7 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     authGuard,
     `    const body = await readJsonBody(req);`,
     `    if ('error' in body) {`,
-    `      sendJson(res, 400, { error: body.error });`,
+    `      sendJson(res, body.status, { error: body.error });`,
     `      return true;`,
     `    }`,
     `    const parsed = parse${entity.name}Create(body.value);`,
@@ -258,7 +302,13 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     '',
     `  const match = path.match(new RegExp(\`^\${BASE}/([^/]+)$\`));`,
     `  if (!match) return false;`,
-    `  const id = decodeURIComponent(match[1]!);`,
+    `  let id: string;`,
+    `  try {`,
+    `    id = decodeURIComponent(match[1]!);`,
+    `  } catch {`,
+    `    sendJson(res, 400, { error: 'Invalid path encoding' });`,
+    `    return true;`,
+    `  }`,
     '',
     `  if (method === 'GET') {`,
     `    const item = get${entity.name}(id);`,
@@ -274,7 +324,7 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     authGuard,
     `    const body = await readJsonBody(req);`,
     `    if ('error' in body) {`,
-    `      sendJson(res, 400, { error: body.error });`,
+    `      sendJson(res, body.status, { error: body.error });`,
     `      return true;`,
     `    }`,
     `    const parsed = parse${entity.name}Update(body.value);`,
@@ -313,6 +363,9 @@ function renderHttpHelpers(): string {
   return [
     `import type { IncomingMessage, ServerResponse } from 'node:http';`,
     '',
+    `/** Max JSON body size accepted by the generated API (1 MiB). */`,
+    `export const MAX_JSON_BODY_BYTES = 1_000_000;`,
+    '',
     `export function sendJson(res: ServerResponse, status: number, body: unknown): void {`,
     `  if (status === 204) {`,
     `    res.writeHead(204);`,
@@ -325,17 +378,24 @@ function renderHttpHelpers(): string {
     '',
     `export async function readJsonBody(`,
     `  req: IncomingMessage,`,
-    `): Promise<{ value: unknown } | { error: string }> {`,
+    `): Promise<{ value: unknown } | { error: string; status: number }> {`,
     `  const chunks: Buffer[] = [];`,
+    `  let total = 0;`,
     `  for await (const chunk of req) {`,
-    `    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);`,
+    `    const buf = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;`,
+    `    total += buf.length;`,
+    `    if (total > MAX_JSON_BODY_BYTES) {`,
+    `      req.resume();`,
+    `      return { error: 'Request body too large', status: 413 };`,
+    `    }`,
+    `    chunks.push(buf);`,
     `  }`,
     `  if (chunks.length === 0) return { value: {} };`,
     `  const raw = Buffer.concat(chunks).toString('utf8');`,
     `  try {`,
     `    return { value: JSON.parse(raw) as unknown };`,
     `  } catch {`,
-    `    return { error: 'Invalid JSON body' };`,
+    `    return { error: 'Invalid JSON body', status: 400 };`,
     `  }`,
     `}`,
     '',
@@ -344,6 +404,14 @@ function renderHttpHelpers(): string {
 
 function renderAuthStore(): string {
   return [
+    `/**`,
+    ` * AUTH STUB — not for production.`,
+    ` * Passwords are stored with a reversible stub prefix (not a real hash).`,
+    ` * Session tokens are random UUIDs kept only in memory.`,
+    ` * Replace this module before any real deployment.`,
+    ` */`,
+    `import { randomUUID } from 'node:crypto';`,
+    '',
     `export interface AuthUser {`,
     `  id: string;`,
     `  email: string;`,
@@ -353,7 +421,6 @@ function renderAuthStore(): string {
     '',
     `const users = new Map<string, AuthUser>();`,
     `const tokens = new Map<string, string>();`,
-    `let seq = 1;`,
     '',
     `function hashPassword(password: string): string {`,
     `  // Stub only — replace with a real password hash before production.`,
@@ -372,7 +439,7 @@ function renderAuthStore(): string {
     `    if (user.email === normalized) return { error: 'Email already registered' };`,
     `  }`,
     `  const user: AuthUser = {`,
-    `    id: String(seq++),`,
+    `    id: randomUUID(),`,
     `    email: normalized,`,
     `    passwordHash: hashPassword(password),`,
     `    createdAt: new Date().toISOString(),`,
@@ -390,7 +457,7 @@ function renderAuthStore(): string {
     `  if (!user || user.passwordHash !== hashPassword(password)) {`,
     `    return { error: 'Invalid email or password' };`,
     `  }`,
-    `  const token = \`tok_\${user.id}_\${Date.now()}\`;`,
+    `  const token = randomUUID();`,
     `  tokens.set(token, user.id);`,
     `  return { token, user: publicUser(user) };`,
     `}`,
@@ -450,7 +517,7 @@ function renderAuthRoutes(): string {
     `  if (method === 'POST' && path === '/api/auth/register') {`,
     `    const body = await readJsonBody(req);`,
     `    if ('error' in body) {`,
-    `      sendJson(res, 400, { error: body.error });`,
+    `      sendJson(res, body.status, { error: body.error });`,
     `      return true;`,
     `    }`,
     `    const data = body.value as Record<string, unknown>;`,
@@ -468,7 +535,7 @@ function renderAuthRoutes(): string {
     `  if (method === 'POST' && path === '/api/auth/login') {`,
     `    const body = await readJsonBody(req);`,
     `    if ('error' in body) {`,
-    `      sendJson(res, 400, { error: body.error });`,
+    `      sendJson(res, body.status, { error: body.error });`,
     `      return true;`,
     `    }`,
     `    const data = body.value as Record<string, unknown>;`,
@@ -568,15 +635,10 @@ function renderServer(contract: CodegenContract, app: { name: string; slug: stri
 
 function renderServerTest(contract: CodegenContract): string {
   const entity = contract.crudEntities[0];
-  const extra = entity
-    ? [
-        '',
-        `test('CRUD ${entity.plural} list starts empty', async () => {`,
-        `  const res = await fetch(\`\${baseUrl}/api/${entity.plural}\`);`,
-        `  assert.equal(res.status, 200);`,
-        `  assert.deepEqual(await res.json(), []);`,
-        `});`,
-      ]
+  const crudTests = entity
+    ? contract.hasAuth
+      ? renderAuthCrudTests(entity)
+      : renderOpenCrudTests(entity)
     : [];
 
   return [
@@ -608,7 +670,102 @@ function renderServerTest(contract: CodegenContract): string {
     `  const res = await fetch(\`\${baseUrl}/nope\`);`,
     `  assert.equal(res.status, 404);`,
     `});`,
-    ...extra,
+    ...crudTests,
     '',
   ].join('\n');
+}
+
+function renderOpenCrudTests(entity: CodegenEntity): string[] {
+  const base = `/api/${entity.plural}`;
+  return [
+    '',
+    `test('CRUD ${entity.plural} create/list/get/patch/delete', async () => {`,
+    `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
+    `    method: 'POST',`,
+    `    headers: { 'content-type': 'application/json' },`,
+    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `  });`,
+    `  assert.equal(created.status, 201);`,
+    `  const item = (await created.json()) as { id: string; title: string };`,
+    `  assert.equal(item.title, 'Hello');`,
+    '',
+    `  const listed = await fetch(\`\${baseUrl}${base}\`);`,
+    `  assert.equal(listed.status, 200);`,
+    `  assert.equal(((await listed.json()) as unknown[]).length, 1);`,
+    '',
+    `  const got = await fetch(\`\${baseUrl}${base}/\${item.id}\`);`,
+    `  assert.equal(got.status, 200);`,
+    '',
+    `  const patched = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
+    `    method: 'PATCH',`,
+    `    headers: { 'content-type': 'application/json' },`,
+    `    body: JSON.stringify({ title: 'Updated' }),`,
+    `  });`,
+    `  assert.equal(patched.status, 200);`,
+    `  assert.equal(((await patched.json()) as { title: string }).title, 'Updated');`,
+    '',
+    `  const deleted = await fetch(\`\${baseUrl}${base}/\${item.id}\`, { method: 'DELETE' });`,
+    `  assert.equal(deleted.status, 204);`,
+    `});`,
+    '',
+    `test('malformed percent-encoding returns 400', async () => {`,
+    `  const res = await fetch(\`\${baseUrl}${base}/%E0%A4%A\`);`,
+    `  assert.equal(res.status, 400);`,
+    `});`,
+  ];
+}
+
+function renderAuthCrudTests(entity: CodegenEntity): string[] {
+  const base = `/api/${entity.plural}`;
+  return [
+    '',
+    `test('POST ${entity.plural} without token returns 401', async () => {`,
+    `  const res = await fetch(\`\${baseUrl}${base}\`, {`,
+    `    method: 'POST',`,
+    `    headers: { 'content-type': 'application/json' },`,
+    `    body: JSON.stringify({ title: 'Nope' }),`,
+    `  });`,
+    `  assert.equal(res.status, 401);`,
+    `});`,
+    '',
+    `test('CRUD ${entity.plural} with register/login token', async () => {`,
+    `  const registered = await fetch(\`\${baseUrl}/api/auth/register\`, {`,
+    `    method: 'POST',`,
+    `    headers: { 'content-type': 'application/json' },`,
+    `    body: JSON.stringify({ email: 'user@example.com', password: 'secret' }),`,
+    `  });`,
+    `  assert.equal(registered.status, 201);`,
+    '',
+    `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
+    `    method: 'POST',`,
+    `    headers: { 'content-type': 'application/json' },`,
+    `    body: JSON.stringify({ email: 'user@example.com', password: 'secret' }),`,
+    `  });`,
+    `  assert.equal(login.status, 200);`,
+    `  const { token } = (await login.json()) as { token: string };`,
+    `  assert.ok(token.length > 0);`,
+    '',
+    `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
+    `    method: 'POST',`,
+    `    headers: {`,
+    `      'content-type': 'application/json',`,
+    `      authorization: \`Bearer \${token}\`,`,
+    `    },`,
+    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `  });`,
+    `  assert.equal(created.status, 201);`,
+    `  const item = (await created.json()) as { id: string };`,
+    '',
+    `  const deleted = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
+    `    method: 'DELETE',`,
+    `    headers: { authorization: \`Bearer \${token}\` },`,
+    `  });`,
+    `  assert.equal(deleted.status, 204);`,
+    `});`,
+    '',
+    `test('malformed percent-encoding returns 400', async () => {`,
+    `  const res = await fetch(\`\${baseUrl}${base}/%E0%A4%A\`);`,
+    `  assert.equal(res.status, 400);`,
+    `});`,
+  ];
 }

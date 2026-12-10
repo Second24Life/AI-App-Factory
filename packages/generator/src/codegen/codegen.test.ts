@@ -40,6 +40,15 @@ describe('identifiers', () => {
     assert.equal(toSafeIdentifier('class', 'field'), 'class_');
   });
 
+  it('renames Object.prototype-sensitive names', () => {
+    assert.equal(toSafeIdentifier('constructor', 'field'), 'constructor_');
+    assert.equal(toSafeIdentifier('__proto__', 'field'), 'proto_');
+    assert.equal(toSafeIdentifier('prototype', 'field'), 'prototype_');
+    assert.equal(toSafeIdentifier('toString', 'field'), 'toString_');
+    assert.equal(toSafeIdentifier('hasOwnProperty', 'field'), 'hasOwnProperty_');
+    assert.equal(toSafeIdentifier('valueOf', 'field'), 'valueOf_');
+  });
+
   it('escapes strings without stripping content', () => {
     assert.equal(escapeTsString(`a"b`), '"a\\"b"');
     assert.equal(escapeTsString('линия\n2'), '"линия\\n2"');
@@ -137,6 +146,42 @@ describe('node-api codegen', () => {
     assert.match(tree.files['src/repos/todos-repo.ts'] ?? '', /createTodo/);
     assert.match(tree.files['src/routes/todos.ts'] ?? '', /\/api\/todos/);
   });
+
+  it('guards malformed path encoding and oversized JSON bodies', async () => {
+    const plan = await planFrom(['Manage todos', 'User login'], { api: true, ui: false });
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const routes = tree.files['src/routes/todos.ts'] ?? '';
+    assert.match(routes, /Invalid path encoding/);
+    assert.match(routes, /catch \{/);
+    assert.match(tree.files['src/http.ts'] ?? '', /MAX_JSON_BODY_BYTES = 1_000_000/);
+    assert.match(tree.files['src/http.ts'] ?? '', /status: 413/);
+    assert.match(tree.files['src/auth/store.ts'] ?? '', /AUTH STUB — not for production/);
+    assert.match(tree.files['src/auth/store.ts'] ?? '', /randomUUID/);
+    assert.match(tree.files['README.md'] ?? '', /POST \/api\/auth\/login/);
+    assert.match(tree.files['README.md'] ?? '', /GET \/api\/todos/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /without token returns 401/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /with register\/login token/);
+  });
+
+  it('renames constructor field so UpdateInput assign typechecks', async () => {
+    const plan = await planFrom(['Manage todos'], { api: true, ui: false });
+    const entity = plan.entities.find((item) => item.name === 'Todo');
+    assert.ok(entity);
+    entity.fields.push({ name: 'constructor', type: 'string', required: false });
+    entity.fields.push({ name: '__proto__', type: 'string', required: false });
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const model = tree.files['src/models/todos.ts'] ?? '';
+    assert.match(model, /constructor_\?:/);
+    assert.match(model, /proto_\?:/);
+    assert.doesNotMatch(model, /^\s*constructor\?:/m);
+    assert.doesNotMatch(model, /^\s*__proto__\??:/m);
+  });
 });
 
 describe('vite-react codegen', () => {
@@ -156,8 +201,13 @@ describe('vite-react codegen', () => {
     assert.ok(tree.files['src/pages/LoginPage.tsx']);
     assert.ok(tree.files['src/auth/session.ts']);
     assert.ok(tree.files['src/api/client.ts']);
+    assert.ok(tree.files['src/data/todos.ts']);
     assert.match(tree.files['src/App.tsx'] ?? '', /TodoListPage/);
     assert.match(tree.files['src/api/client.ts'] ?? '', /listTodo/);
+    assert.match(tree.files['src/api/client.ts'] ?? '', /TodoInput/);
+    assert.match(tree.files['src/data/todos.ts'] ?? '', /VITE_API_BASE/);
+    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE/);
+    assert.match(tree.files['src/pages/TodoFormPage.tsx'] ?? '', /blankTodoInput/);
     assert.deepEqual(
       await generate(
         { ...plan, templateId: 'vite-react' },

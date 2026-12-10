@@ -18,6 +18,7 @@ export function applyViteReactCodegen(
   for (const entity of contract.crudEntities) {
     files[`src/models/${entity.plural}.ts`] = renderModel(entity);
     files[`src/mock/${entity.plural}-store.ts`] = renderMockStore(entity);
+    files[`src/data/${entity.plural}.ts`] = renderDataModule(entity, contract);
     files[`src/pages/${entity.name}ListPage.tsx`] = renderListPage(entity);
     files[`src/pages/${entity.name}FormPage.tsx`] = renderFormPage(entity);
   }
@@ -33,6 +34,10 @@ export function applyViteReactCodegen(
 
   files['src/App.tsx'] = renderApp(contract, app);
   files['src/index.css'] = renderCss();
+
+  if (files['README.md'] !== undefined) {
+    files['README.md'] = enhanceViteReactReadme(files['README.md'], contract);
+  }
 }
 
 function renderModel(entity: CodegenEntity): string {
@@ -109,6 +114,120 @@ function renderMockStore(entity: CodegenEntity): string {
   ].join('\n');
 }
 
+function renderDataModule(entity: CodegenEntity, contract: CodegenContract): string {
+  const apiImports = contract.hasApi
+    ? [
+        `import * as api from '../api/client';`,
+        contract.hasAuth ? `import { loadSession } from '../auth/session';` : undefined,
+      ].filter((line): line is string => line !== undefined)
+    : [];
+
+  return [
+    `import type { ${entity.name}, ${entity.name}Input } from '../models/${entity.plural}';`,
+    `import * as mock from '../mock/${entity.plural}-store';`,
+    ...apiImports,
+    '',
+    `function useRemoteApi(): boolean {`,
+    contract.hasApi
+      ? [
+          `  const base = import.meta.env.VITE_API_BASE;`,
+          `  return typeof base === 'string' && base.trim() !== '';`,
+        ].join('\n')
+      : `  return false;`,
+    `}`,
+    '',
+    `export async function list${entity.name}(): Promise<${entity.name}[]> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.list${entity.name}();`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.list${entity.name}();`,
+    `}`,
+    '',
+    `export async function get${entity.name}(id: string): Promise<${entity.name} | undefined> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.get${entity.name}(id);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.get${entity.name}(id);`,
+    `}`,
+    '',
+    `export async function create${entity.name}(input: ${entity.name}Input): Promise<${entity.name}> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.create${entity.name}(input);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.create${entity.name}(input);`,
+    `}`,
+    '',
+    `export async function update${entity.name}(`,
+    `  id: string,`,
+    `  input: ${entity.name}Input,`,
+    `): Promise<${entity.name} | undefined> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.update${entity.name}(id, input);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.update${entity.name}(id, input);`,
+    `}`,
+    '',
+    `export async function delete${entity.name}(id: string): Promise<boolean> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    await api.delete${entity.name}(id);`,
+          `    return true;`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.delete${entity.name}(id);`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
 function renderListPage(entity: CodegenEntity): string {
   const titleField =
     entity.fields.find((f) => f.name === 'title') ??
@@ -116,12 +235,12 @@ function renderListPage(entity: CodegenEntity): string {
     entity.fields[0]!;
 
   return [
-    `import { useState } from 'react';`,
+    `import { useEffect, useState } from 'react';`,
     '',
     `import {`,
     `  delete${entity.name},`,
     `  list${entity.name},`,
-    `} from '../mock/${entity.plural}-store';`,
+    `} from '../data/${entity.plural}';`,
     `import type { ${entity.name} } from '../models/${entity.plural}';`,
     '',
     `export interface ${entity.name}ListPageProps {`,
@@ -130,15 +249,25 @@ function renderListPage(entity: CodegenEntity): string {
     `}`,
     '',
     `export function ${entity.name}ListPage({ onCreate, onEdit }: ${entity.name}ListPageProps) {`,
-    `  const [items, setItems] = useState<${entity.name}[]>(() => list${entity.name}());`,
+    `  const [items, setItems] = useState<${entity.name}[]>([]);`,
+    `  const [error, setError] = useState<string | null>(null);`,
     '',
-    `  function refresh(): void {`,
-    `    setItems(list${entity.name}());`,
+    `  async function refresh(): Promise<void> {`,
+    `    try {`,
+    `      setItems(await list${entity.name}());`,
+    `      setError(null);`,
+    `    } catch (err) {`,
+    `      setError(err instanceof Error ? err.message : 'Failed to load');`,
+    `    }`,
     `  }`,
     '',
-    `  function onDelete(id: string): void {`,
-    `    delete${entity.name}(id);`,
-    `    refresh();`,
+    `  useEffect(() => {`,
+    `    void refresh();`,
+    `  }, []);`,
+    '',
+    `  async function onDelete(id: string): Promise<void> {`,
+    `    await delete${entity.name}(id);`,
+    `    await refresh();`,
     `  }`,
     '',
     `  return (`,
@@ -149,6 +278,7 @@ function renderListPage(entity: CodegenEntity): string {
     `          New`,
     `        </button>`,
     `      </header>`,
+    `      {error !== null ? <p className="error">{error}</p> : null}`,
     `      {items.length === 0 ? (`,
     `        <p className="muted">No {${escapeTsString(entity.pluralLabel)}} yet.</p>`,
     `      ) : (`,
@@ -158,7 +288,7 @@ function renderListPage(entity: CodegenEntity): string {
     `              <button type="button" className="link" onClick={() => onEdit(item.id)}>`,
     `                {String(item.${titleField.name})}`,
     `              </button>`,
-    `              <button type="button" onClick={() => onDelete(item.id)}>`,
+    `              <button type="button" onClick={() => void onDelete(item.id)}>`,
     `                Delete`,
     `              </button>`,
     `            </li>`,
@@ -179,18 +309,20 @@ function renderFormPage(entity: CodegenEntity): string {
       ? fields
       : [{ name: 'title', type: 'string' as const, required: true, label: 'title' }];
 
-  const initialState = formFields.map((f) => `    ${f.name}: ${defaultInputValue(f)},`).join('\n');
+  const existingFields = formFields
+    .map((f) => `        ${f.name}: existing.${f.name}${f.required ? '' : ' ?? undefined'},`)
+    .join('\n');
 
   const inputs = formFields.map((f) => renderFormInput(f)).join('\n');
 
   return [
-    `import { useState, type FormEvent } from 'react';`,
+    `import { useEffect, useState, type FormEvent } from 'react';`,
     '',
     `import {`,
     `  create${entity.name},`,
     `  get${entity.name},`,
     `  update${entity.name},`,
-    `} from '../mock/${entity.plural}-store';`,
+    `} from '../data/${entity.plural}';`,
     `import type { ${entity.name}Input } from '../models/${entity.plural}';`,
     '',
     `export interface ${entity.name}FormPageProps {`,
@@ -199,22 +331,42 @@ function renderFormPage(entity: CodegenEntity): string {
     `  onCancel: () => void;`,
     `}`,
     '',
-    `export function ${entity.name}FormPage({ id, onDone, onCancel }: ${entity.name}FormPageProps) {`,
-    `  const existing = id !== null ? get${entity.name}(id) : undefined;`,
-    `  const [form, setForm] = useState<${entity.name}Input>(() =>`,
-    `    existing`,
-    `      ? {`,
-    ...formFields.map(
-      (f) => `          ${f.name}: existing.${f.name}${f.required ? '' : ' ?? undefined'},`,
-    ),
-    `        }`,
-    `      : {`,
-    initialState,
-    `        },`,
-    `  );`,
-    `  const [error, setError] = useState<string | null>(null);`,
+    `function blank${entity.name}Input(): ${entity.name}Input {`,
+    `  return {`,
+    ...formFields.map((f) => `    ${f.name}: ${defaultInputValue(f)},`),
+    `  };`,
+    `}`,
     '',
-    `  function onSubmit(event: FormEvent): void {`,
+    `export function ${entity.name}FormPage({ id, onDone, onCancel }: ${entity.name}FormPageProps) {`,
+    `  const [form, setForm] = useState<${entity.name}Input>(() => blank${entity.name}Input());`,
+    `  const [error, setError] = useState<string | null>(null);`,
+    `  const [ready, setReady] = useState(id === null);`,
+    '',
+    `  useEffect(() => {`,
+    `    if (id === null) {`,
+    `      setForm(blank${entity.name}Input());`,
+    `      setReady(true);`,
+    `      return;`,
+    `    }`,
+    `    void get${entity.name}(id)`,
+    `      .then((existing) => {`,
+    `        if (!existing) {`,
+    `          setError('Item not found');`,
+    `          setReady(true);`,
+    `          return;`,
+    `        }`,
+    `        setForm({`,
+    existingFields,
+    `        });`,
+    `        setReady(true);`,
+    `      })`,
+    `      .catch((err: unknown) => {`,
+    `        setError(err instanceof Error ? err.message : 'Failed to load');`,
+    `        setReady(true);`,
+    `      });`,
+    `  }, [id]);`,
+    '',
+    `  async function onSubmit(event: FormEvent): Promise<void> {`,
     `    event.preventDefault();`,
     ...formFields
       .filter((f) => f.required && tsTypeFor(f.type) === 'string')
@@ -222,13 +374,28 @@ function renderFormPage(entity: CodegenEntity): string {
         (f) =>
           `    if (typeof form.${f.name} !== 'string' || form.${f.name}.trim() === '') {\n      setError(${escapeTsString(`${f.label} is required`)});\n      return;\n    }`,
       ),
-    `    if (id === null) {`,
-    `      create${entity.name}(form);`,
-    `    } else if (!update${entity.name}(id, form)) {`,
-    `      setError('Item not found');`,
-    `      return;`,
+    `    try {`,
+    `      if (id === null) {`,
+    `        await create${entity.name}(form);`,
+    `      } else {`,
+    `        const updated = await update${entity.name}(id, form);`,
+    `        if (!updated) {`,
+    `          setError('Item not found');`,
+    `          return;`,
+    `        }`,
+    `      }`,
+    `      onDone();`,
+    `    } catch (err) {`,
+    `      setError(err instanceof Error ? err.message : 'Save failed');`,
     `    }`,
-    `    onDone();`,
+    `  }`,
+    '',
+    `  if (!ready) {`,
+    `    return (`,
+    `      <section>`,
+    `        <p className="muted">Loading…</p>`,
+    `      </section>`,
+    `    );`,
     `  }`,
     '',
     `  return (`,
@@ -236,7 +403,7 @@ function renderFormPage(entity: CodegenEntity): string {
     `      <h2>`,
     `        {id === null ? 'Create' : 'Edit'} {${escapeTsString(entity.label)}}`,
     `      </h2>`,
-    `      <form onSubmit={onSubmit} className="stack">`,
+    `      <form onSubmit={(event) => void onSubmit(event)} className="stack">`,
     inputs,
     `        {error !== null ? <p className="error">{error}</p> : null}`,
     `        <div className="row">`,
@@ -419,7 +586,7 @@ function renderLoginPage(): string {
 
 function renderApiClient(contract: CodegenContract): string {
   const entityTypes = contract.crudEntities
-    .map((e) => `import type { ${e.name} } from '../models/${e.plural}';`)
+    .map((e) => `import type { ${e.name}, ${e.name}Input } from '../models/${e.plural}';`)
     .join('\n');
 
   const methods = contract.crudEntities.flatMap((entity) => [
@@ -431,11 +598,11 @@ function renderApiClient(contract: CodegenContract): string {
     `  return apiFetch<${entity.name}>(\`/api/${entity.plural}/\${encodeURIComponent(id)}\`);`,
     `}`,
     '',
-    `export async function create${entity.name}(body: unknown): Promise<${entity.name}> {`,
+    `export async function create${entity.name}(body: ${entity.name}Input): Promise<${entity.name}> {`,
     `  return apiFetch<${entity.name}>(\`/api/${entity.plural}\`, { method: 'POST', body });`,
     `}`,
     '',
-    `export async function update${entity.name}(id: string, body: unknown): Promise<${entity.name}> {`,
+    `export async function update${entity.name}(id: string, body: ${entity.name}Input): Promise<${entity.name}> {`,
     `  return apiFetch<${entity.name}>(\`/api/${entity.plural}/\${encodeURIComponent(id)}\`, {`,
     `    method: 'PATCH',`,
     `    body,`,
@@ -626,7 +793,11 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
     authNav,
     `      </nav>`,
     `      {view === 'home' ? (`,
-    `        <p className="muted">Choose an entity above to manage records (local mock store).</p>`,
+    `        <p className="muted">`,
+    contract.hasApi
+      ? `          Choose an entity above. Set VITE_API_BASE to use the typed API client; otherwise the local mock store is used.`
+      : `          Choose an entity above to manage records (local mock store).`,
+    `        </p>`,
     `      ) : null}`,
     viewBodies,
     `    </main>`,
@@ -634,6 +805,28 @@ function renderApp(contract: CodegenContract, app: { name: string; description: 
     `}`,
     '',
   ].join('\n');
+}
+
+/** Document opt-in remote API usage for vite-react outputs. */
+export function enhanceViteReactReadme(readme: string, contract: CodegenContract): string {
+  if (!contract.hasApi && contract.crudEntities.length === 0) return readme;
+  const lines = ['## Data layer', ''];
+  if (contract.hasApi) {
+    lines.push(
+      'Pages talk to `src/data/*`, which uses the local mock store by default.',
+      'Set `VITE_API_BASE` (e.g. `http://localhost:3000`) to route the same pages through `src/api/client.ts`.',
+      '',
+    );
+  } else {
+    lines.push('Pages use the local mock store under `src/mock/`.', '');
+  }
+  const block = `${lines.join('\n')}\n`;
+  const marker = '\n## Requirements\n';
+  if (readme.includes(marker)) {
+    return readme.replace(marker, `\n${block}${marker.slice(1)}`);
+  }
+  const trimmed = readme.replace(/\s+$/, '');
+  return `${trimmed}\n\n${block}`;
 }
 
 function renderCss(): string {
