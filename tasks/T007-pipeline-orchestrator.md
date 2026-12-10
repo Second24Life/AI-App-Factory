@@ -33,7 +33,7 @@ Merge (or land draft packages for) T001–T004 so imports resolve.
 
 ## Report
 
-- **PR:** (pending — filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/9
 - **Summary:** Added `@aaf/pipeline` orchestrating intake → plan → generate → validate → package offline (heuristic planner, stub generator). Moved pipeline types out of CLI; CLI calls real `runPipeline` and exits `3` on stub stages. Restricted validator child env to an allowlist.
 - **Blocked by:** none
 - **Notes for orchestrator:** Owner-approved CLI wiring + validator env allowlist included. Prototype stays on fake/stub LLM only (no provider). Follow-up: real generator + optional LLM behind a flag. Stack T008 on this branch.
