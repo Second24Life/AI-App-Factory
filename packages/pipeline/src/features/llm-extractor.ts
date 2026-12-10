@@ -6,7 +6,7 @@ import {
   type FeaturePriority,
   type StackConstraints,
 } from '@aaf/core';
-import { modelForRole, type LlmConfig, type LlmProvider } from '@aaf/llm';
+import { LlmError, modelForRole, type LlmConfig, type LlmProvider } from '@aaf/llm';
 
 import { inferCatalogRelations, type TemplateId } from './catalog.js';
 import { RulesFeatureExtractor } from './rule-extractor.js';
@@ -98,6 +98,13 @@ export class ProviderLlmFeatureExtractor implements FeatureExtractor {
         maxTokens: 2048,
       });
 
+      if (result.truncated) {
+        return withFallbackWarning(
+          await this.fallback.extract(text),
+          `truncated (stop_reason=${result.stopReason ?? 'unknown'})`,
+        );
+      }
+
       const parsed = parseExtractionJson(result.text);
       if (parsed === undefined) {
         return withFallbackWarning(await this.fallback.extract(text), 'invalid JSON');
@@ -115,6 +122,12 @@ export class ProviderLlmFeatureExtractor implements FeatureExtractor {
 
       return normalized;
     } catch (error) {
+      if (error instanceof LlmError && error.code === 'truncated') {
+        return withFallbackWarning(
+          await this.fallback.extract(text),
+          `truncated (stop_reason=${error.stopReason ?? 'unknown'})`,
+        );
+      }
       const reason = error instanceof Error ? error.message : String(error);
       return withFallbackWarning(await this.fallback.extract(text), reason);
     }

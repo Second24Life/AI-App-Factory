@@ -100,4 +100,32 @@ describe('OpenAiCompatibleLlmProvider', () => {
       },
     );
   });
+
+  it('throws truncated when finish_reason is length', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"partial":' }, finish_reason: 'length' }],
+          usage: {},
+        }),
+        { status: 200 },
+      );
+
+    const provider = createOpenAiCompatibleLlmProvider({
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'm',
+      fetchImpl,
+      maxRetries: 0,
+    });
+
+    await assert.rejects(
+      () => provider.complete({ messages: [{ role: 'user', content: 'x' }] }),
+      (error: unknown) => {
+        assert.ok(error instanceof LlmError);
+        assert.equal(error.code, 'truncated');
+        assert.equal(error.stopReason, 'length');
+        return true;
+      },
+    );
+  });
 });

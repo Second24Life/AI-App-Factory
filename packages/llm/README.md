@@ -10,6 +10,13 @@ Provider-agnostic LLM layer for AI App Factory.
 | `anthropic` | Anthropic Messages API via `fetch` (`ANTHROPIC_API_KEY`) |
 | `openai-compatible` | Chat Completions (`AAF_LLM_BASE_URL`, default Ollama `http://localhost:11434/v1`) |
 
+### OpenAI-compatible base URL
+
+- Pass the **API root including `/v1`**, e.g. Ollama: `http://localhost:11434/v1`.
+- The client strips trailing slashes and appends `/chat/completions` once — do **not**
+  pass `.../v1/v1` or `.../chat/completions`.
+- Example: `--llm openai-compatible --llm-base-url http://localhost:11434/v1`
+
 ## Roles → models
 
 Configurable via env (`AAF_LLM_MODEL_*`). Anthropic defaults:
@@ -25,3 +32,8 @@ Ollama defaults: `qwen2.5-coder:14b` (optional larger: `qwen3-coder:30b-a3b`).
 ## Safety
 
 API keys are never logged. Error messages redact secrets. No network is used when the provider is `fake` or when the CLI omits `--llm`.
+
+Truncated completions (`stop_reason=max_tokens` / `finish_reason=length`) raise a typed
+`LlmError` with `code: 'truncated'` so callers do not treat partial JSON as a generic parse failure.
+
+429 responses honor `Retry-After` (delta-seconds or HTTP-date), capped at 60s.

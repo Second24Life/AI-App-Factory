@@ -1,5 +1,6 @@
 import { LlmError, errorMessage, mapHttpStatus } from './errors.js';
 import { redactSecrets } from './redact.js';
+import { parseRetryAfterMs } from './retry.js';
 import type { FetchLike } from './types.js';
 
 export interface HttpJsonOptions {
@@ -17,6 +18,7 @@ export interface HttpJsonResult {
   status: number;
   json: unknown;
   text: string;
+  headers: Headers;
 }
 
 /** POST JSON with timeout; maps non-2xx to typed `LlmError` (message redacted). */
@@ -54,9 +56,9 @@ export async function postJson(options: HttpJsonOptions): Promise<HttpJsonResult
           cause: error,
         });
       }
-      const msg = errorMessage(error);
+      const msg = redactSecrets(errorMessage(error));
       const code = /timeout|aborted/i.test(msg) ? 'timeout' : 'network';
-      throw new LlmError(`${options.provider} request failed: ${msg}`, {
+      throw new LlmError(redactSecrets(`${options.provider} request failed: ${msg}`), {
         code,
         provider: options.provider,
         cause: error,
@@ -75,15 +77,17 @@ export async function postJson(options: HttpJsonOptions): Promise<HttpJsonResult
     if (!response.ok) {
       const code = mapHttpStatus(response.status);
       const detail = extractErrorDetail(json) ?? redactSecrets(text.slice(0, 400));
-      throw new LlmError(`${options.provider} HTTP ${response.status}: ${detail}`, {
+      const retryAfterMs = parseRetryAfterMs(response.headers.get('retry-after'));
+      throw new LlmError(redactSecrets(`${options.provider} HTTP ${response.status}: ${detail}`), {
         code,
         status: response.status,
         provider: options.provider,
         retryable: code === 'rate_limit' || code === 'server' || code === 'timeout',
+        ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       });
     }
 
-    return { status: response.status, json, text };
+    return { status: response.status, json, text, headers: response.headers };
   } finally {
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', onAbort);

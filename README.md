@@ -95,13 +95,14 @@ See [docs/architecture-mvp.md](./docs/architecture-mvp.md) for rationale and ope
 
 By default the factory is **fully offline**: deterministic intake rules, heuristic planner, and (with `--validate`) the deterministic fixer. Packaged output without `--llm` stays identical to previous releases.
 
-Enable a provider with CLI `--llm` or env `AAF_LLM_PROVIDER` (`fake` | `anthropic` | `openai-compatible`). Copy [`.env.example`](./.env.example) to `.env` (gitignored).
+Enable a provider with CLI `--llm` or env `AAF_LLM_PROVIDER` (`fake` | `anthropic` | `openai-compatible`). Copy [`.env.example`](./.env.example) to `.env` (gitignored). **`.env` is not auto-loaded** — opt in with `AAF_LOAD_DOTENV=1` or `--env-file .env` (real env / CLI flags always win).
 
 ### Anthropic
 
 ```bash
 cp .env.example .env
 # set ANTHROPIC_API_KEY=sk-ant-...
+export AAF_LOAD_DOTENV=1   # or: --env-file .env
 npx aaf --prompt "блог: посты и комментарии" --llm anthropic --out ./out-blog --validate
 ```
 
@@ -116,6 +117,8 @@ npx aaf --prompt "A todo list API" \
   --llm-base-url http://localhost:11434/v1 \
   --out ./out-todo
 ```
+
+The base URL must include `/v1` (Ollama’s OpenAI-compatible root). The client appends `/chat/completions` once — do not pass `.../v1/v1`.
 
 Optional larger escalate model: `qwen3-coder:30b-a3b` (may need more VRAM / offload).
 

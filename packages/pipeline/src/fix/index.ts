@@ -8,8 +8,12 @@ export {
 export {
   LLM_ESCALATE_FIXER_ID,
   LLM_FIXER_ID,
+  LLM_PATCH_MAX_FILE_BYTES,
+  LLM_PATCH_MAX_FILES,
+  LLM_PATCH_MAX_TOTAL_BYTES,
   LlmFixer,
   createLlmFixer,
+  isLlmPatchablePath,
   parseSafePatch,
 } from './llm-fixer.js';
 export type { LlmFixerOptions } from './llm-fixer.js';

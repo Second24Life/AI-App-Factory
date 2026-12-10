@@ -106,12 +106,24 @@ export class AnthropicLlmProvider implements LlmProvider {
 
     const text = extractAnthropicText(json);
     const usage = extractAnthropicUsage(json);
+    const stopReason = extractAnthropicStopReason(json);
+    const truncated = stopReason === 'max_tokens';
+    if (truncated) {
+      throw new LlmError(`Anthropic response truncated (stop_reason=${stopReason})`, {
+        code: 'truncated',
+        provider: this.id,
+        stopReason,
+        retryable: false,
+      });
+    }
     return {
       text,
       model,
       usage,
       provider: this.id,
       latencyMs: Math.max(0, Date.now() - started),
+      ...(stopReason !== undefined ? { stopReason } : {}),
+      truncated: false,
     };
   }
 }
@@ -204,4 +216,10 @@ function extractAnthropicUsage(json: unknown): LlmUsage {
     result.totalTokens = (input ?? 0) + (output ?? 0);
   }
   return result;
+}
+
+function extractAnthropicStopReason(json: unknown): string | undefined {
+  if (json === null || typeof json !== 'object') return undefined;
+  const reason = (json as { stop_reason?: unknown }).stop_reason;
+  return typeof reason === 'string' ? reason : undefined;
 }

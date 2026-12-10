@@ -22,7 +22,7 @@ import {
 
 import { parseCliArgs, type PromptSource } from './args.js';
 import { helpText } from './help.js';
-import { loadEnvFile } from './load-env.js';
+import { loadEnvFile, shouldLoadDotEnv } from './load-env.js';
 import { CLI_NAME, CLI_VERSION } from './version.js';
 
 export const EXIT_OK = 0;
@@ -111,10 +111,6 @@ export function defaultIo(): CliIo {
 
 /** Run the CLI and return the process exit code. Does not call `process.exit`. */
 export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): Promise<number> {
-  if (!io.skipEnvFile) {
-    loadEnvFile(io.cwd);
-  }
-
   const args = parseCliArgs(argv);
 
   switch (args.command) {
@@ -126,6 +122,11 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       return EXIT_OK;
     case 'error':
       return fail(io, args.json, 'usage_error', args.message, EXIT_USAGE_ERROR);
+  }
+
+  // Opt-in only: cwd `.env` must not silently redirect LLM traffic.
+  if (!io.skipEnvFile && shouldLoadDotEnv(process.env, args.envFile)) {
+    loadEnvFile(io.cwd, args.envFile ?? '.env');
   }
 
   let prompt: string;

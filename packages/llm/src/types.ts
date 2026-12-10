@@ -45,6 +45,10 @@ export interface LlmCompleteResult {
   /** Raw provider id for logs (`fake`, `anthropic`, …). */
   provider: string;
   latencyMs: number;
+  /** Provider stop / finish reason (`end_turn`, `max_tokens`, `stop`, `length`, …). */
+  stopReason?: string;
+  /** True when generation stopped because of a token limit (truncated). */
+  truncated?: boolean;
 }
 
 /**

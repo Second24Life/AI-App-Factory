@@ -20,8 +20,11 @@ Options:
                              Max fix patches when --validate is set (default: ${DEFAULT_MAX_FIX_ITERATIONS})
       --llm <provider>       Enable LLM: fake | anthropic | openai-compatible
                              (default: off / rules-only; env AAF_LLM_PROVIDER)
-      --llm-base-url <url>   Base URL for openai-compatible (default Ollama http://localhost:11434/v1)
+      --llm-base-url <url>   Base URL for openai-compatible (must include /v1;
+                             default Ollama http://localhost:11434/v1 — not doubled)
       --escalate             After fix iterations exhaust, one more attempt with the escalate model
+      --env-file <path>      Opt-in load KEY=VALUE env file (or set AAF_LOAD_DOTENV=1).
+                             Off by default — cwd .env is never auto-loaded.
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show this help
   -v, --version              Show version

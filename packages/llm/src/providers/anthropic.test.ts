@@ -113,4 +113,58 @@ describe('AnthropicLlmProvider', () => {
       /ANTHROPIC_API_KEY/,
     );
   });
+
+  it('throws truncated when stop_reason is max_tokens', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          content: [{ type: 'text', text: '{"partial":' }],
+          stop_reason: 'max_tokens',
+          usage: { input_tokens: 1, output_tokens: 2 },
+        }),
+        { status: 200 },
+      );
+
+    const provider = createAnthropicLlmProvider({
+      apiKey: 'sk-ant-api03-TESTKEY123456',
+      defaultModel: 'claude-haiku-5-5',
+      fetchImpl,
+      maxRetries: 0,
+    });
+
+    await assert.rejects(
+      () => provider.complete({ messages: [{ role: 'user', content: 'x' }] }),
+      (error: unknown) => {
+        assert.ok(error instanceof LlmError);
+        assert.equal(error.code, 'truncated');
+        assert.equal(error.stopReason, 'max_tokens');
+        return true;
+      },
+    );
+  });
+
+  it('attaches Retry-After ms on 429 errors', async () => {
+    const fetchImpl: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: { message: 'slow down' } }), {
+        status: 429,
+        headers: { 'retry-after': '2' },
+      });
+
+    const provider = createAnthropicLlmProvider({
+      apiKey: 'sk-ant-api03-TESTKEY123456',
+      defaultModel: 'claude-haiku-5-5',
+      fetchImpl,
+      maxRetries: 0,
+    });
+
+    await assert.rejects(
+      () => provider.complete({ messages: [{ role: 'user', content: 'x' }] }),
+      (error: unknown) => {
+        assert.ok(error instanceof LlmError);
+        assert.equal(error.code, 'rate_limit');
+        assert.equal(error.retryAfterMs, 2_000);
+        return true;
+      },
+    );
+  });
 });

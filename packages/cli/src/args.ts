@@ -26,6 +26,8 @@ export type ParsedArgs =
       llm?: LlmProviderId;
       llmBaseUrl?: string;
       escalate: boolean;
+      /** Opt-in path to a dotenv file (default: do not load cwd `.env`). */
+      envFile?: string;
     }
   | { command: 'error'; message: string; json: boolean };
 
@@ -40,6 +42,7 @@ const OPTIONS = {
   llm: { type: 'string' },
   'llm-base-url': { type: 'string' },
   escalate: { type: 'boolean', default: false },
+  'env-file': { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
   version: { type: 'boolean', short: 'v', default: false },
 } as const;
@@ -132,6 +135,15 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     return { command: 'error', message: '--llm-base-url must not be empty.', json };
   }
 
+  const envFileRaw = values['env-file'];
+  let envFile: string | undefined;
+  if (envFileRaw !== undefined) {
+    envFile = envFileRaw.trim();
+    if (envFile === '') {
+      return { command: 'error', message: '--env-file must not be empty.', json };
+    }
+  }
+
   return {
     command: 'run',
     prompt,
@@ -143,6 +155,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     ...(llm !== undefined ? { llm } : {}),
     ...(llmBaseUrl !== undefined && llmBaseUrl !== '' ? { llmBaseUrl } : {}),
     escalate: values.escalate,
+    ...(envFile !== undefined ? { envFile } : {}),
   };
 }
 

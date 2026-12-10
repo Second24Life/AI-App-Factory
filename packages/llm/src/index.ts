@@ -29,7 +29,7 @@ export { LlmError, errorMessage, isRetryableCode, mapHttpStatus } from './errors
 export type { LlmErrorCode, LlmErrorOptions } from './errors.js';
 
 export { containsLikelySecret, redactSecrets } from './redact.js';
-export { withRetries } from './retry.js';
+export { MAX_RETRY_AFTER_MS, parseRetryAfterMs, withRetries } from './retry.js';
 export type { RetryOptions } from './retry.js';
 export { buildMessages, promptFingerprint } from './messages.js';
 

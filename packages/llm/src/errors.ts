@@ -9,6 +9,7 @@ export type LlmErrorCode =
   | 'server'
   | 'network'
   | 'invalid_response'
+  | 'truncated'
   | 'config'
   | 'unknown';
 
@@ -18,6 +19,10 @@ export interface LlmErrorOptions {
   provider?: string;
   cause?: unknown;
   retryable?: boolean;
+  /** Server-requested delay from `Retry-After` (ms), when present. */
+  retryAfterMs?: number;
+  /** Provider stop / finish reason when truncation or similar is detected. */
+  stopReason?: string;
 }
 
 /** Typed provider error with secrets already redacted in `message`. */
@@ -26,6 +31,8 @@ export class LlmError extends Error {
   readonly status?: number;
   readonly provider?: string;
   readonly retryable: boolean;
+  readonly retryAfterMs?: number;
+  readonly stopReason?: string;
 
   constructor(message: string, options: LlmErrorOptions) {
     super(redactSecrets(message));
@@ -35,6 +42,8 @@ export class LlmError extends Error {
     if (options.status !== undefined) this.status = options.status;
     if (options.provider !== undefined) this.provider = options.provider;
     if (options.cause !== undefined) this.cause = options.cause;
+    if (options.retryAfterMs !== undefined) this.retryAfterMs = options.retryAfterMs;
+    if (options.stopReason !== undefined) this.stopReason = options.stopReason;
   }
 }
 

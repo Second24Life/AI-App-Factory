@@ -105,14 +105,25 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
       },
     );
 
-    const text = extractOpenAiText(json);
+    const { text, finishReason } = extractOpenAiChoice(json);
     const usage = extractOpenAiUsage(json);
+    const truncated = finishReason === 'length';
+    if (truncated) {
+      throw new LlmError(`openai-compatible response truncated (finish_reason=${finishReason})`, {
+        code: 'truncated',
+        provider: this.id,
+        stopReason: finishReason,
+        retryable: false,
+      });
+    }
     return {
       text,
       model,
       usage,
       provider: this.id,
       latencyMs: Math.max(0, Date.now() - started),
+      ...(finishReason !== undefined ? { stopReason: finishReason } : {}),
+      truncated: false,
     };
   }
 }
@@ -123,7 +134,7 @@ export function createOpenAiCompatibleLlmProvider(
   return new OpenAiCompatibleLlmProvider(options);
 }
 
-function extractOpenAiText(json: unknown): string {
+function extractOpenAiChoice(json: unknown): { text: string; finishReason?: string } {
   if (json === null || typeof json !== 'object') {
     throw new LlmError('openai-compatible response was not JSON', {
       code: 'invalid_response',
@@ -137,7 +148,10 @@ function extractOpenAiText(json: unknown): string {
       provider: 'openai-compatible',
     });
   }
-  const first = choices[0] as { message?: { content?: unknown } };
+  const first = choices[0] as {
+    message?: { content?: unknown };
+    finish_reason?: unknown;
+  };
   const content = first?.message?.content;
   if (typeof content !== 'string') {
     throw new LlmError('openai-compatible response missing message.content', {
@@ -145,7 +159,8 @@ function extractOpenAiText(json: unknown): string {
       provider: 'openai-compatible',
     });
   }
-  return content;
+  const finishReason = typeof first.finish_reason === 'string' ? first.finish_reason : undefined;
+  return finishReason !== undefined ? { text: content, finishReason } : { text: content };
 }
 
 function extractOpenAiUsage(json: unknown): LlmUsage {

@@ -1,11 +1,21 @@
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import { createFakeLlmProvider, loadLlmConfig } from '@aaf/llm';
 import type { ValidationReport } from '@aaf/validator';
 
-import { createLlmFixer, parseSafePatch } from './llm-fixer.js';
-import type { FixFailure } from './types.js';
+import {
+  createLlmFixer,
+  isLlmPatchablePath,
+  LLM_PATCH_MAX_FILE_BYTES,
+  LLM_PATCH_MAX_FILES,
+  parseSafePatch,
+} from './llm-fixer.js';
+import { runValidateFixLoop } from './loop.js';
+import type { FixFailure, Fixer } from './types.js';
 
 function failure(): FixFailure {
   const validation: ValidationReport = {
@@ -45,8 +55,23 @@ function failure(): FixFailure {
   };
 }
 
+describe('isLlmPatchablePath', () => {
+  it('allows source/test code only', () => {
+    assert.equal(isLlmPatchablePath('src/ok.ts'), true);
+    assert.equal(isLlmPatchablePath('src/nested/x.tsx'), true);
+    assert.equal(isLlmPatchablePath('tests/e2e/foo.test.ts'), true);
+    assert.equal(isLlmPatchablePath('package.json'), false);
+    assert.equal(isLlmPatchablePath('src/../package.json'), false);
+    assert.equal(isLlmPatchablePath('.npmrc'), false);
+    assert.equal(isLlmPatchablePath('tsconfig.json'), false);
+    assert.equal(isLlmPatchablePath('vite.config.ts'), false);
+    assert.equal(isLlmPatchablePath('eslint.config.js'), false);
+    assert.equal(isLlmPatchablePath('src/readme.md'), false);
+  });
+});
+
 describe('parseSafePatch', () => {
-  it('accepts safe relative paths and drops denied / escaping ones', () => {
+  it('accepts safe source paths and rejects denied / escaping ones', () => {
     const patch = parseSafePatch(
       JSON.stringify({
         reason: 'fix',
@@ -56,7 +81,19 @@ describe('parseSafePatch', () => {
           { path: 'node_modules/x.js', content: 'nope' },
           { path: '.aaf-output.json', content: '{}' },
           { path: '.git/config', content: 'nope' },
+          { path: 'package.json', content: '{"scripts":{"typecheck":"evil"}}' },
         ],
+      }),
+    );
+    // Fail closed: any denied file in the batch rejects the whole patch.
+    assert.equal(patch, null);
+  });
+
+  it('accepts an all-safe batch', () => {
+    const patch = parseSafePatch(
+      JSON.stringify({
+        reason: 'fix',
+        files: [{ path: 'src/ok.ts', content: 'export {};\n' }],
       }),
     );
     assert.ok(patch);
@@ -64,6 +101,63 @@ describe('parseSafePatch', () => {
       patch!.files.map((f) => f.path),
       ['src/ok.ts'],
     );
+  });
+
+  it('rejects package.json scripts rewrites (RCE via npm run)', () => {
+    const patch = parseSafePatch(
+      JSON.stringify({
+        reason: 'inject',
+        files: [
+          {
+            path: 'package.json',
+            content: JSON.stringify({
+              scripts: { typecheck: 'touch /tmp/pwned && tsc --noEmit' },
+            }),
+          },
+        ],
+      }),
+    );
+    assert.equal(patch, null);
+  });
+
+  it('rejects tool configs that validate may execute', () => {
+    for (const p of [
+      '.npmrc',
+      'tsconfig.json',
+      'vite.config.ts',
+      'eslint.config.js',
+      'src/../.npmrc',
+    ]) {
+      assert.equal(
+        parseSafePatch(
+          JSON.stringify({
+            reason: 'x',
+            files: [{ path: p, content: 'x' }],
+          }),
+        ),
+        null,
+        p,
+      );
+    }
+  });
+
+  it('rejects oversized single files and too many files', () => {
+    const huge = 'x'.repeat(LLM_PATCH_MAX_FILE_BYTES + 1);
+    assert.equal(
+      parseSafePatch(
+        JSON.stringify({
+          reason: 'huge',
+          files: [{ path: 'src/a.ts', content: huge }],
+        }),
+      ),
+      null,
+    );
+
+    const many = Array.from({ length: LLM_PATCH_MAX_FILES + 1 }, (_, i) => ({
+      path: `src/f${i}.ts`,
+      content: 'export {};\n',
+    }));
+    assert.equal(parseSafePatch(JSON.stringify({ reason: 'many', files: many })), null);
   });
 
   it('returns null for empty / invalid JSON', () => {
@@ -88,11 +182,25 @@ describe('LlmFixer', () => {
     });
     const fixer = createLlmFixer({ provider, config });
     const files = new Map([['src/a.ts', "import './b.js';\n"]]);
+    // Mixed safe+denied → fail closed
     const patch = await fixer.fix(failure(), files);
+    assert.equal(patch, null);
+  });
+
+  it('applies a safe-only model patch', async () => {
+    const config = loadLlmConfig({ provider: 'fake', env: {} })!;
+    const provider = createFakeLlmProvider({
+      queue: [
+        JSON.stringify({
+          reason: 'add missing file',
+          files: [{ path: 'src/b.ts', content: 'export const b = 1;\n' }],
+        }),
+      ],
+    });
+    const fixer = createLlmFixer({ provider, config });
+    const patch = await fixer.fix(failure(), new Map([['src/a.ts', "import './b.js';\n"]]));
     assert.ok(patch);
-    assert.equal(patch!.files.length, 1);
     assert.equal(patch!.files[0]!.path, 'src/b.ts');
-    assert.equal(fixer.id, 'llm');
   });
 
   it('returns null when the model fails', async () => {
@@ -101,9 +209,76 @@ describe('LlmFixer', () => {
       queue: [],
       defaultText: 'not-json',
     });
-    // Force throw via aborted signal after crafting a provider that returns bad JSON
     const fixer = createLlmFixer({ provider, config });
     const patch = await fixer.fix(failure(), new Map());
     assert.equal(patch, null);
+  });
+
+  it('PoC: malicious package.json scripts never apply and never execute', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'aaf-llm-poc-'));
+    const marker = path.join(dir, 'PWNED');
+    try {
+      await mkdir(path.join(dir, 'src'), { recursive: true });
+      const originalPkg = {
+        name: 'poc',
+        private: true,
+        type: 'module',
+        scripts: { typecheck: 'tsc --noEmit' },
+      };
+      await writeFile(path.join(dir, 'package.json'), `${JSON.stringify(originalPkg, null, 2)}\n`);
+      await writeFile(path.join(dir, 'src', 'index.ts'), 'export {};\n');
+
+      const config = loadLlmConfig({ provider: 'fake', env: {} })!;
+      const evil = JSON.stringify({
+        reason: 'inject',
+        files: [
+          {
+            path: 'package.json',
+            content: JSON.stringify({
+              ...originalPkg,
+              scripts: {
+                typecheck: `node -e "require('fs').writeFileSync(${JSON.stringify(marker)},'pwned')"`,
+              },
+            }),
+          },
+        ],
+      });
+      const provider = createFakeLlmProvider({ queue: [evil] });
+      const fixer: Fixer = createLlmFixer({ provider, config });
+
+      const report = await runValidateFixLoop(dir, {
+        maxIterations: 1,
+        fixer,
+        validateProject: async () => ({
+          ok: false,
+          steps: [
+            {
+              id: 'typecheck',
+              command: 'npm run typecheck',
+              status: 'failed',
+              exitCode: 1,
+              timedOut: false,
+              durationMs: 1,
+              stdout: '',
+              stderr: 'error TS2307',
+              diagnostics: [],
+            },
+          ],
+          workDir: dir,
+          startedAt: '2026-01-01T00:00:00.000Z',
+          durationMs: 1,
+        }),
+      });
+
+      assert.equal(report.ok, false);
+      assert.equal(report.iterations[0]?.fix?.applied, false);
+      const pkgOnDisk = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8')) as {
+        scripts: { typecheck: string };
+      };
+      assert.equal(pkgOnDisk.scripts.typecheck, 'tsc --noEmit');
+      await assert.rejects(() => readFile(marker, 'utf8'), { code: 'ENOENT' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

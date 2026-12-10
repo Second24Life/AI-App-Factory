@@ -56,7 +56,7 @@ describe('parseCliArgs', () => {
     });
   });
 
-  it('accepts --llm, --llm-base-url and --escalate', () => {
+  it('accepts --llm, --llm-base-url, --escalate and --env-file', () => {
     assert.deepEqual(
       parseCliArgs([
         '--prompt',
@@ -67,6 +67,8 @@ describe('parseCliArgs', () => {
         'http://127.0.0.1:11434/v1',
         '--validate',
         '--escalate',
+        '--env-file',
+        '.env.local',
       ]),
       {
         command: 'run',
@@ -79,6 +81,7 @@ describe('parseCliArgs', () => {
         llm: 'openai-compatible',
         llmBaseUrl: 'http://127.0.0.1:11434/v1',
         escalate: true,
+        envFile: '.env.local',
       },
     );
   });
