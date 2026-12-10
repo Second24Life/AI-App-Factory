@@ -9,7 +9,9 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected). Intake attaches `templateId` (`node-api` | `vite-react`).
 3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (currently the stub generator; emits `plan-manifest.json`).
 4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator`.
-5. **Package** — write the tree to `request.outDir`.
+5. **Package** — write the tree to `request.outDir` (with `--force` / `overwrite`, clears stale files first).
+
+Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`: non-empty without `overwrite` → error; unsafe destinations (filesystem root, home, cwd / its ancestors) are refused.
 
 ```
 prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
@@ -50,7 +52,7 @@ if (result.status === 'failed') {
 - `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId` hooks).
 - `validate` — forwarded to `@aaf/validator` (steps, timeouts, …).
-- `overwrite` — allow writing into a non-empty `outDir` (default: refuse with a `package` stage error).
+- `overwrite` — allow a non-empty `outDir` (default: refuse early with a `package` stage error). When set, package clears the directory so only the new tree remains; refuses dangerous paths.
 - `signal` — abort signal for the planner LLM path.
 
 Successful results include `extraction` (template, features, entities, `source`, warnings) alongside `plan`.

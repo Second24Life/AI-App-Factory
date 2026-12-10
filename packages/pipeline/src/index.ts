@@ -2,6 +2,8 @@ export { runPipeline } from './run-pipeline.js';
 export { intakeFromPrompt } from './intake.js';
 export type { IntakeOptions, IntakeResult } from './intake.js';
 export { PipelineStageError } from './errors.js';
+export { assertOutDirReady, assertSafeOutDir, clearOutDir, prepareOutDir } from './out-dir.js';
+export type { OutDirOptions } from './out-dir.js';
 export { PIPELINE_STAGES } from './types.js';
 export {
   createFeatureExtractor,

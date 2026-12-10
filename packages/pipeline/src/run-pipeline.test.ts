@@ -226,7 +226,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.deepEqual(result.stubStages, ['generate']);
   });
 
-  it('refuses a non-empty outDir unless overwrite is set', async () => {
+  it('refuses a non-empty outDir unless overwrite is set (fail-fast before plan)', async () => {
     const outDir = path.join(tempRoot, 'occupied');
     await mkdir(outDir, { recursive: true });
     await writeFile(path.join(outDir, 'keep-me.txt'), 'existing\n', 'utf8');
@@ -238,6 +238,10 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(blocked.status, 'failed');
     assert.equal(blocked.error?.stage, 'package');
     assert.match(blocked.message, /Output directory is not empty/);
+    // Fail-fast: expensive stages must not have run.
+    assert.equal(blocked.plan, undefined);
+    assert.equal(blocked.extraction, undefined);
+    assert.equal(blocked.validation, undefined);
     assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
 
     const overwritten = await runPipeline(
@@ -247,6 +251,50 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(overwritten.status, 'stub');
     assert.equal(overwritten.outDir, outDir);
     await accessGenerated(outDir);
+  });
+
+  it('with overwrite, removes stale files so outDir matches the new tree', async () => {
+    const outDir = path.join(tempRoot, 'stale-overwrite');
+    await mkdir(path.join(outDir, 'legacy'), { recursive: true });
+    await writeFile(path.join(outDir, 'stale.txt'), 'should-be-gone\n', 'utf8');
+    await writeFile(path.join(outDir, 'legacy', 'old.txt'), 'legacy\n', 'utf8');
+
+    const result = await runPipeline(
+      { prompt: 'Fresh overwrite app', outDir },
+      { overwrite: true, validate: { steps: [], tempRoot } },
+    );
+
+    assert.equal(result.status, 'stub');
+    assert.equal(result.outDir, outDir);
+    await accessGenerated(outDir);
+
+    await assert.rejects(() => readFile(path.join(outDir, 'stale.txt'), 'utf8'), {
+      code: 'ENOENT',
+    });
+    await assert.rejects(() => readFile(path.join(outDir, 'legacy', 'old.txt'), 'utf8'), {
+      code: 'ENOENT',
+    });
+  });
+
+  it('refuses dangerous outDir targets even with overwrite (fail-fast)', async () => {
+    const cases: Array<{ outDir: string; pattern: RegExp }> = [
+      { outDir: path.parse(tempRoot).root, pattern: /filesystem root/i },
+      { outDir: os.homedir(), pattern: /home directory/i },
+      { outDir: process.cwd(), pattern: /current working directory/i },
+      { outDir: path.dirname(process.cwd()), pattern: /ancestor of the working directory/i },
+    ];
+
+    for (const { outDir, pattern } of cases) {
+      const result = await runPipeline(
+        { prompt: 'Dangerous out dir', outDir },
+        { overwrite: true, validate: { steps: [], tempRoot } },
+      );
+      assert.equal(result.status, 'failed', outDir);
+      assert.equal(result.error?.stage, 'package', outDir);
+      assert.match(result.message, pattern, outDir);
+      assert.equal(result.plan, undefined, `must fail before plan for ${outDir}`);
+      assert.equal(result.extraction, undefined, `must fail before intake for ${outDir}`);
+    }
   });
 
   it('fails intake on empty prompt', async () => {

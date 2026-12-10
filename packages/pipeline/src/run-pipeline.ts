@@ -1,5 +1,3 @@
-import { mkdir, readdir } from 'node:fs/promises';
-
 import { planApp, PlanInvariantError, SpecValidationError, type AppPlan } from '@aaf/core';
 import { generate, STUB_GENERATOR_ID, type GeneratedTree } from '@aaf/generator';
 import { validate, writeTree, type ValidationReport } from '@aaf/validator';
@@ -7,6 +5,7 @@ import { validate, writeTree, type ValidationReport } from '@aaf/validator';
 import { PipelineStageError } from './errors.js';
 import { createFeatureExtractor, type FeatureExtraction } from './features/index.js';
 import { intakeFromPrompt } from './intake.js';
+import { assertOutDirReady, prepareOutDir } from './out-dir.js';
 import {
   PIPELINE_STAGES,
   type PipelineOptions,
@@ -36,6 +35,10 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       currentStage = 'package';
       throw new PipelineStageError('package', 'Output directory is empty.');
     }
+
+    // Fail fast on outDir conflicts / unsafe destinations before expensive stages.
+    currentStage = 'package';
+    await assertOutDirReady(request.outDir, options.overwrite === true);
 
     currentStage = 'intake';
     const intake = await intakeFromPrompt(prompt, {
@@ -95,7 +98,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
 
     currentStage = 'package';
     try {
-      await ensureOutDir(request.outDir, options.overwrite === true);
+      await prepareOutDir(request.outDir, options.overwrite === true);
       await writeTree(tree, request.outDir);
     } catch (error) {
       throw wrapStageError('package', error);
@@ -152,21 +155,6 @@ function resolveFeatureExtractor(options: PipelineOptions) {
     return createFeatureExtractor({ mode: 'llm' });
   }
   return choice;
-}
-
-/** Create `outDir` if missing; refuse a non-empty directory unless `overwrite` is set. */
-async function ensureOutDir(outDir: string, overwrite: boolean): Promise<void> {
-  try {
-    const entries = await readdir(outDir);
-    if (entries.length > 0 && !overwrite) {
-      throw new PipelineStageError('package', `Output directory is not empty: ${outDir}`);
-    }
-  } catch (error) {
-    if (error instanceof PipelineStageError) throw error;
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code !== 'ENOENT') throw error;
-  }
-  await mkdir(outDir, { recursive: true });
 }
 
 function wrapStageError(stage: PipelineStage, error: unknown): PipelineStageError {

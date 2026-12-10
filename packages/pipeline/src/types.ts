@@ -32,8 +32,9 @@ export interface PipelineOptions {
   /** Forwarded to the validator. */
   validate?: ValidateOptions;
   /**
-   * Allow writing into a non-empty `outDir`. Default `false` — package fails if the
-   * directory already has entries.
+   * Allow writing into a non-empty `outDir`. Default `false` — fails fast if the
+   * directory already has entries. When `true`, the package stage clears `outDir`
+   * so the result matches the newly generated tree (dangerous paths are refused).
    */
   overwrite?: boolean;
   signal?: AbortSignal;
