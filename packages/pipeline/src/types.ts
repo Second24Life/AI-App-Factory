@@ -23,6 +23,9 @@ export interface ValidateAndFixOptions {
   maxIterations?: number;
   /** Fixer implementation. Default: deterministic stub. */
   fixer?: Fixer;
+  /** One extra escalate-model attempt after maxIterations (requires escalateFixer). */
+  escalate?: boolean;
+  escalateFixer?: Fixer;
   /** Forwarded to `validateProject`. */
   validate?: ValidateProjectOptions;
 }

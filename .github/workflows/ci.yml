@@ -34,3 +34,6 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Golden (fake provider only)
+        run: npm run golden -- --provider fake

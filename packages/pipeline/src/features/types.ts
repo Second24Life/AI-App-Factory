@@ -1,4 +1,5 @@
 import type { FeatureInput, InferredRelation, StackConstraints } from '@aaf/core';
+import type { LlmConfig, LlmProvider } from '@aaf/llm';
 
 import type { TemplateId } from './catalog.js';
 
@@ -46,7 +47,11 @@ export interface FeatureExtractor {
 export interface CreateFeatureExtractorOptions {
   /**
    * `rules` (default) — offline keyword catalog.
-   * `llm` — reserved; falls back to rules until a real provider is injected.
+   * `llm` — LLM-backed when `provider` + `config` are set; otherwise offline seam
+   * that falls back to rules with a warning.
    */
   mode?: 'rules' | 'llm';
+  /** Required with a real LLM intake path (`@aaf/llm`). */
+  provider?: LlmProvider;
+  config?: LlmConfig;
 }

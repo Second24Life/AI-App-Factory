@@ -12,6 +12,8 @@ import type { Fixer, FixLoopReport } from './types.js';
 export interface ValidateFixTreeOptions {
   maxIterations?: number;
   fixer?: Fixer;
+  escalate?: boolean;
+  escalateFixer?: Fixer;
   validate?: ValidateProjectOptions;
   plan?: AppPlan;
   /** Parent for the temp work dir. Default: `os.tmpdir()`. */
@@ -40,6 +42,8 @@ export async function validateAndFixTree(
     const fixLoop = await runValidateFixLoop(workDir, {
       ...(options.maxIterations !== undefined ? { maxIterations: options.maxIterations } : {}),
       ...(options.fixer !== undefined ? { fixer: options.fixer } : {}),
+      ...(options.escalate !== undefined ? { escalate: options.escalate } : {}),
+      ...(options.escalateFixer !== undefined ? { escalateFixer: options.escalateFixer } : {}),
       ...(options.validate !== undefined ? { validate: options.validate } : {}),
       ...(options.plan !== undefined ? { plan: options.plan } : {}),
     });

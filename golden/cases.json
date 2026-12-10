@@ -1,0 +1,137 @@
+[
+  {
+    "id": "todo-en",
+    "lang": "en",
+    "prompt": "A todo list API with users and tags",
+    "expect": {
+      "entitiesIncludes": ["Todo"],
+      "templateId": "node-api",
+      "api": true
+    }
+  },
+  {
+    "id": "blog-ru",
+    "lang": "ru",
+    "prompt": "блог: посты и комментарии",
+    "expect": {
+      "entitiesIncludes": ["Post", "Comment"],
+      "relationsIncludes": [{ "from": "Comment", "to": "Post" }],
+      "templateId": "node-api"
+    }
+  },
+  {
+    "id": "blog-en-auth",
+    "lang": "en",
+    "prompt": "Blog API with posts and comments and login",
+    "expect": {
+      "entitiesIncludes": ["Post", "Comment"],
+      "featuresIncludes": ["auth"],
+      "templateId": "node-api"
+    }
+  },
+  {
+    "id": "notes-no-auth-ru",
+    "lang": "ru",
+    "prompt": "заметки без авторизации",
+    "expect": {
+      "entitiesIncludes": ["Note"],
+      "featuresExcludes": ["auth"],
+      "templateId": "node-api"
+    }
+  },
+  {
+    "id": "comments-negation-ru",
+    "lang": "ru",
+    "prompt": "блог с постами, без комментариев",
+    "expect": {
+      "entitiesIncludes": ["Post"],
+      "entitiesExcludes": ["Comment"],
+      "templateId": "node-api"
+    }
+  },
+  {
+    "id": "comments-negation-en",
+    "lang": "en",
+    "prompt": "tasks with comments, without auth",
+    "expect": {
+      "entitiesIncludes": ["Task", "Comment"],
+      "featuresExcludes": ["auth"]
+    }
+  },
+  {
+    "id": "vite-ui-en",
+    "lang": "en",
+    "prompt": "A React frontend for managing notes",
+    "expect": {
+      "templateId": "vite-react",
+      "ui": true,
+      "entitiesIncludes": ["Note"]
+    }
+  },
+  {
+    "id": "vite-ui-ru",
+    "lang": "ru",
+    "prompt": "веб-приложение на react для учёта задач",
+    "expect": {
+      "templateId": "vite-react",
+      "ui": true,
+      "entitiesIncludes": ["Task"]
+    }
+  },
+  {
+    "id": "file-upload-en",
+    "lang": "en",
+    "prompt": "REST API for documents with file upload",
+    "expect": {
+      "templateId": "node-api",
+      "api": true,
+      "featuresIncludes": ["file-upload"]
+    }
+  },
+  {
+    "id": "habit-tracker",
+    "lang": "en",
+    "prompt": "A habit tracker API with daily check-ins",
+    "expect": {
+      "templateId": "node-api",
+      "api": true
+    }
+  },
+  {
+    "id": "posts-comments-no-auth-ru",
+    "lang": "ru",
+    "prompt": "посты и комментарии, без авторизации",
+    "expect": {
+      "entitiesIncludes": ["Post", "Comment"],
+      "featuresExcludes": ["auth"],
+      "relationsIncludes": [{ "from": "Comment", "to": "Post" }]
+    }
+  },
+  {
+    "id": "core-only-ambiguous",
+    "lang": "en",
+    "prompt": "A small utility service",
+    "expect": {
+      "templateId": "node-api",
+      "api": true
+    }
+  },
+  {
+    "id": "search-negation-ru",
+    "lang": "ru",
+    "prompt": "каталог товаров без поиска и без комментариев",
+    "expect": {
+      "entitiesExcludes": ["Comment"],
+      "featuresExcludes": ["search"]
+    }
+  },
+  {
+    "id": "todo-with-auth-en",
+    "lang": "en",
+    "prompt": "Todo API with authentication",
+    "expect": {
+      "entitiesIncludes": ["Todo"],
+      "featuresIncludes": ["auth"]
+    }
+  }
+]

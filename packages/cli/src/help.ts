@@ -15,9 +15,13 @@ Options:
   -o, --out <dir>            Output directory for the generated project (default: ${DEFAULT_OUT_DIR})
       --force                Replace a previous aaf output dir (requires .aaf-output.json)
       --validate             Run validate→fix on a temp copy before packaging (deterministic
-                             fixer; no network LLM). Writes --out only if the loop ends green.
+                             fixer unless --llm is set). Writes --out only if the loop ends green.
       --max-fix-iterations <n>
                              Max fix patches when --validate is set (default: ${DEFAULT_MAX_FIX_ITERATIONS})
+      --llm <provider>       Enable LLM: fake | anthropic | openai-compatible
+                             (default: off / rules-only; env AAF_LLM_PROVIDER)
+      --llm-base-url <url>   Base URL for openai-compatible (default Ollama http://localhost:11434/v1)
+      --escalate             After fix iterations exhaust, one more attempt with the escalate model
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show this help
   -v, --version              Show version
@@ -28,6 +32,7 @@ Notes:
   By default the pipeline validates the generated tree in a temp dir before packaging
   (broken output is not written). --validate replaces that check with a fix loop on the
   temp copy and packages the fixed tree only when green.
+  Without --llm the factory stays fully offline (identical to previous releases).
 
 Exit codes:
   0  pipeline completed with template-backed generation
@@ -41,5 +46,7 @@ Examples:
   ${CLI_NAME} --prompt "A habit tracker" --out .\\habit-tracker --json
   ${CLI_NAME} --prompt-file .\\idea.txt --force
   ${CLI_NAME} --prompt "A notes API" --out .\\notes --validate
+  ${CLI_NAME} --prompt "блог: посты и комментарии" --llm anthropic --validate
+  ${CLI_NAME} --prompt "todo API" --llm openai-compatible --llm-base-url http://localhost:11434/v1
 `;
 }

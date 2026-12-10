@@ -17,6 +17,8 @@ export {
   type TemplateId,
 } from './catalog.js';
 export { createFeatureExtractor } from './create-extractor.js';
+export { ProviderLlmFeatureExtractor } from './llm-extractor.js';
+export type { LlmFeatureExtractorOptions } from './llm-extractor.js';
 export { LlmFeatureExtractor, RulesFeatureExtractor, matchesUnnegated } from './rule-extractor.js';
 export type {
   CreateFeatureExtractorOptions,

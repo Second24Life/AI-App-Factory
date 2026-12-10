@@ -19,6 +19,7 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@aaf/llm": "0.0.1",
     "@aaf/pipeline": "0.0.1",
     "tsx": "^4.20.6"
   }

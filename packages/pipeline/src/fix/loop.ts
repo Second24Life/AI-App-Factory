@@ -40,12 +40,17 @@ export async function runValidateFixLoop(
 ): Promise<FixLoopReport> {
   const maxPatches = Math.max(1, options.maxIterations ?? DEFAULT_MAX_FIX_ITERATIONS);
   const fixer = options.fixer ?? createDeterministicFixer();
+  const escalateFixer =
+    options.escalate === true && options.escalateFixer !== undefined
+      ? options.escalateFixer
+      : undefined;
   const validate = options.validateProject ?? defaultValidateProject;
   const readFiles = options.readProjectFiles ?? defaultReadProjectFiles;
   const apply = options.applyPatch ?? defaultApplyPatch;
 
   const iterations: FixIterationRecord[] = [];
   let patchesApplied = 0;
+  let escalateUsed = false;
 
   let validation = await validate(
     projectDir,
@@ -58,7 +63,13 @@ export async function runValidateFixLoop(
     iterations.push(record);
 
     if (validation.ok) break;
-    if (patchesApplied >= maxPatches) break;
+
+    const canEscalate =
+      !escalateUsed && escalateFixer !== undefined && patchesApplied >= maxPatches;
+    if (patchesApplied >= maxPatches && !canEscalate) break;
+
+    const activeFixer = canEscalate ? escalateFixer : fixer;
+    if (canEscalate) escalateUsed = true;
 
     const failedStep = validation.steps.find((step) => step.status === 'failed');
     const diagnostics = validation.steps.flatMap((step) => step.diagnostics ?? []);
@@ -79,9 +90,9 @@ export async function runValidateFixLoop(
     };
 
     const files = await readFiles(projectDir);
-    const patch = await fixer.fix(failure, files);
+    const patch = await activeFixer.fix(failure, files);
     if (patch === null || patch.files.length === 0) {
-      record.fix = { applied: false, fixerId: fixer.id, reason: 'unfixable' };
+      record.fix = { applied: false, fixerId: activeFixer.id, reason: 'unfixable' };
       break;
     }
 
@@ -100,7 +111,7 @@ export async function runValidateFixLoop(
       await restoreSnapshot(projectDir, snapshot, apply);
       record.fix = {
         applied: false,
-        fixerId: fixer.id,
+        fixerId: activeFixer.id,
         reason: `rolled back: fewer passing steps (${afterPassed} < ${beforePassed})`,
         files: patch.files.map((file) => file.path),
         rolledBack: true,
@@ -110,7 +121,7 @@ export async function runValidateFixLoop(
 
     record.fix = {
       applied: true,
-      fixerId: fixer.id,
+      fixerId: activeFixer.id,
       reason: patch.reason,
       files: patch.files.map((file) => file.path),
     };

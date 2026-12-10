@@ -64,11 +64,11 @@ await runPipeline(
 
 ### Options
 
-- `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline).
-- `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
+- `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline). CLI `--llm` wires `@aaf/llm` via `asLlmPort`.
+- `featureExtractor` — `'rules'` (default), `'llm'` (offline seam), a custom `FeatureExtractor`, or an LLM extractor from `createFeatureExtractor({ mode: 'llm', provider, config })` (falls back to rules on invalid JSON / `checkPlan` failure).
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId`, `forceStub`). When `templateRoot` is omitted, the pipeline resolves the repo `templates/` folder.
 - `validate` — forwarded to pre-package `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build`.
-- `validateAndFix` — `true` or `{ maxIterations?, fixer?, validate? }`. Runs fix loop on a temp tree copy instead of plain validate; packages fixed sources only if green (`npm install`, not `ci`). Default fixer is deterministic / stub-only.
+- `validateAndFix` — `true` or `{ maxIterations?, fixer?, escalate?, escalateFixer?, validate? }`. Runs fix loop on a temp tree copy instead of plain validate; packages fixed sources only if green (`npm install`, not `ci`). Default fixer is deterministic; CLI `--llm` injects `LlmFixer`, and `--escalate` adds one post-exhaustion attempt.
 - `overwrite` — allow replacing a non-empty `outDir` **owned by aaf** (has `.aaf-output.json`, and no `.git`). Default: refuse early. Package writes to a sibling temp dir then renames into place (rollback on failure).
 - `outDir` — optional `OutDirOptions` (cwd/home/repoRoot/realpath/path/platform) for tests and custom safety roots.
 - `signal` — abort signal for the planner LLM path.

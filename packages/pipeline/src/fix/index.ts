@@ -5,6 +5,14 @@ export {
   DeterministicFixer,
   createDeterministicFixer,
 } from './deterministic-fixer.js';
+export {
+  LLM_ESCALATE_FIXER_ID,
+  LLM_FIXER_ID,
+  LlmFixer,
+  createLlmFixer,
+  parseSafePatch,
+} from './llm-fixer.js';
+export type { LlmFixerOptions } from './llm-fixer.js';
 export { formatFixLoopSummary, toFixLoopJson } from './report.js';
 export { readProjectFiles } from './read-project-files.js';
 export { validateAndFixTree } from './validate-tree.js';

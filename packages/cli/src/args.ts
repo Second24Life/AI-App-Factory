@@ -1,5 +1,7 @@
 import { parseArgs } from 'node:util';
 
+import { parseProviderId, type LlmProviderId } from '@aaf/llm';
+
 export const DEFAULT_OUT_DIR = './out';
 export const DEFAULT_MAX_FIX_ITERATIONS = 3;
 
@@ -20,6 +22,10 @@ export type ParsedArgs =
       force: boolean;
       validate: boolean;
       maxFixIterations: number;
+      /** When set, wire real/fake LLM into intake / planner / fixer. */
+      llm?: LlmProviderId;
+      llmBaseUrl?: string;
+      escalate: boolean;
     }
   | { command: 'error'; message: string; json: boolean };
 
@@ -31,6 +37,9 @@ const OPTIONS = {
   force: { type: 'boolean', default: false },
   validate: { type: 'boolean', default: false },
   'max-fix-iterations': { type: 'string' },
+  llm: { type: 'string' },
+  'llm-base-url': { type: 'string' },
+  escalate: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
   version: { type: 'boolean', short: 'v', default: false },
 } as const;
@@ -102,6 +111,27 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     maxFixIterations = parsedMax;
   }
 
+  let llm: LlmProviderId | undefined;
+  if (values.llm !== undefined) {
+    try {
+      llm = parseProviderId(values.llm);
+      if (llm === undefined) {
+        return {
+          command: 'error',
+          message: '--llm must be fake | anthropic | openai-compatible.',
+          json,
+        };
+      }
+    } catch (error) {
+      return { command: 'error', message: errorMessage(error), json };
+    }
+  }
+
+  const llmBaseUrl = values['llm-base-url']?.trim();
+  if (values['llm-base-url'] !== undefined && (llmBaseUrl === undefined || llmBaseUrl === '')) {
+    return { command: 'error', message: '--llm-base-url must not be empty.', json };
+  }
+
   return {
     command: 'run',
     prompt,
@@ -110,6 +140,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     force: values.force,
     validate: values.validate,
     maxFixIterations,
+    ...(llm !== undefined ? { llm } : {}),
+    ...(llmBaseUrl !== undefined && llmBaseUrl !== '' ? { llmBaseUrl } : {}),
+    escalate: values.escalate,
   };
 }
 

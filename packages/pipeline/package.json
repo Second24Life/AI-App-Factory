@@ -17,6 +17,7 @@
   "dependencies": {
     "@aaf/core": "0.0.1",
     "@aaf/generator": "0.0.1",
+    "@aaf/llm": "0.0.1",
     "@aaf/validator": "0.0.1"
   }
 }

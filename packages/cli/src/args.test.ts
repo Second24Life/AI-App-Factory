@@ -23,6 +23,7 @@ describe('parseCliArgs', () => {
       force: false,
       validate: false,
       maxFixIterations: 3,
+      escalate: false,
     });
   });
 
@@ -37,6 +38,7 @@ describe('parseCliArgs', () => {
         force: true,
         validate: false,
         maxFixIterations: 3,
+        escalate: false,
       },
     );
   });
@@ -50,7 +52,39 @@ describe('parseCliArgs', () => {
       force: false,
       validate: true,
       maxFixIterations: 5,
+      escalate: false,
     });
+  });
+
+  it('accepts --llm, --llm-base-url and --escalate', () => {
+    assert.deepEqual(
+      parseCliArgs([
+        '--prompt',
+        'API',
+        '--llm',
+        'openai-compatible',
+        '--llm-base-url',
+        'http://127.0.0.1:11434/v1',
+        '--validate',
+        '--escalate',
+      ]),
+      {
+        command: 'run',
+        prompt: { kind: 'flag', text: 'API' },
+        outDir: DEFAULT_OUT_DIR,
+        json: false,
+        force: false,
+        validate: true,
+        maxFixIterations: 3,
+        llm: 'openai-compatible',
+        llmBaseUrl: 'http://127.0.0.1:11434/v1',
+        escalate: true,
+      },
+    );
+  });
+
+  it('rejects unknown --llm provider', () => {
+    assert.equal(parseCliArgs(['idea', '--llm', 'watson']).command, 'error');
   });
 
   it('rejects invalid --max-fix-iterations', () => {
