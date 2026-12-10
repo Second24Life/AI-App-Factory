@@ -25,9 +25,17 @@ export function writableFields(fields: CodegenField[]): CodegenField[] {
   );
 }
 
+/**
+ * Client-facing writable fields: also excludes auth-user ownership FKs (`userId`),
+ * which the server / session sets from the authenticated user.
+ */
+export function clientWritableFields(fields: CodegenField[]): CodegenField[] {
+  return writableFields(fields).filter((field) => field.relation?.targetIsAuthUser !== true);
+}
+
 /** Required writable fields, or all writable if none are required (never empty when fields exist). */
 export function sampleCreateFields(fields: CodegenField[]): CodegenField[] {
-  const writable = writableFields(fields);
+  const writable = clientWritableFields(fields);
   const required = writable.filter((field) => field.required);
   if (required.length > 0) return required;
   if (writable.length > 0) return writable;
@@ -39,6 +47,10 @@ export function sampleValueLiteral(
   field: CodegenField,
   variant: 'create' | 'patch' = 'create',
 ): string {
+  if (field.relation !== undefined) {
+    // FK samples assume the parent was created first with id `"1"`.
+    return `'1'`;
+  }
   switch (field.type) {
     case 'number':
       return variant === 'patch' ? '2' : '1';

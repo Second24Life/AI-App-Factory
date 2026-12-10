@@ -1,5 +1,6 @@
 import { escapeTsString } from './identifiers.js';
 import {
+  clientWritableFields,
   renderInterfaceFields,
   renderSampleCreateObject,
   sampleCreateFields,
@@ -7,7 +8,7 @@ import {
   tsTypeFor,
   writableFields,
 } from './ts-types.js';
-import type { CodegenContract, CodegenEntity, CodegenField } from './types.js';
+import type { CodegenBelongsTo, CodegenContract, CodegenEntity, CodegenField } from './types.js';
 
 /**
  * Overlay entity/auth source files onto a substituted node-api template tree.
@@ -25,7 +26,7 @@ export function applyNodeApiCodegen(
   for (const entity of contract.crudEntities) {
     files[`src/models/${entity.plural}.ts`] = renderModel(entity);
     files[`src/repos/${entity.plural}-repo.ts`] = renderRepo(entity);
-    files[`src/routes/${entity.plural}.ts`] = renderCrudRoutes(entity, contract.hasAuth);
+    files[`src/routes/${entity.plural}.ts`] = renderCrudRoutes(entity, contract);
   }
 
   if (contract.hasAuth) {
@@ -67,8 +68,23 @@ export function enhanceNodeApiEndpoints(readme: string, contract: CodegenContrac
       `- \`PATCH ${base}/:id\` — update ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
       `- \`DELETE ${base}/:id\` — delete ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
     );
+    for (const child of entity.children) {
+      const param = `${entity.varName}Id`;
+      lines.push(
+        `- \`GET ${base}/:${param}/${child.plural}\` — list ${child.pluralLabel} for a ${entity.label}`,
+        `- \`POST ${base}/:${param}/${child.plural}\` — create ${child.label} under a ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
+      );
+    }
   }
   lines.push(
+    '',
+    '## Relations (FK)',
+    '',
+    '- Belongs-to FK fields (e.g. `postId`) are required strings on create.',
+    '- **400** — missing / wrong-type FK (same as other field validation).',
+    '- **404** — FK points at a parent id that does not exist.',
+    '- Parent **DELETE** uses **cascade** by default: child rows with that FK are removed.',
+    '- If a relation is marked `restrict`, DELETE returns **409** while children exist.',
     '',
     '## CORS',
     '',
@@ -93,9 +109,19 @@ export function enhanceNodeApiEndpoints(readme: string, contract: CodegenContrac
   return `${readme.slice(0, start)}${block.replace(/\n$/, '')}${rest}`;
 }
 
+function ownershipField(entity: CodegenEntity): CodegenField | undefined {
+  return entity.fields.find((field) => field.relation?.targetIsAuthUser === true);
+}
+
 function renderModel(entity: CodegenEntity): string {
-  const createFields = effectiveWritableFields(entity.fields);
-  const updateFields = writableFields(entity.fields);
+  const repoCreateFields = effectiveWritableFields(entity.fields);
+  const clientCreateFields = effectiveClientWritableFields(entity.fields);
+  const updateFields = clientWritableFields(entity.fields);
+  const owner = ownershipField(entity);
+  const parseCreateReturn =
+    owner !== undefined
+      ? `Omit<${entity.name}CreateInput, ${escapeTsString(owner.name)}>`
+      : `${entity.name}CreateInput`;
   const lines = [
     `/** ${entity.label} model (generated). */`,
     '',
@@ -104,19 +130,19 @@ function renderModel(entity: CodegenEntity): string {
     `}`,
     '',
     `export interface ${entity.name}CreateInput {`,
-    renderInterfaceFields(createFields),
+    renderInterfaceFields(repoCreateFields),
     `}`,
     '',
     `export interface ${entity.name}UpdateInput {`,
     ...updateFields.map((field) => `  ${field.name}?: ${tsTypeFor(field.type)};`),
     `}`,
     '',
-    `export function parse${entity.name}Create(body: unknown): ${entity.name}CreateInput | { error: string } {`,
+    `export function parse${entity.name}Create(body: unknown): ${parseCreateReturn} | { error: string } {`,
     `  if (body === null || typeof body !== 'object') return { error: 'Body must be a JSON object' };`,
     `  const data = body as Record<string, unknown>;`,
-    ...createFields.map((field) => renderParseField(field, 'create')),
+    ...clientCreateFields.map((field) => renderParseField(field, 'create')),
     `  return {`,
-    ...createFields.map(
+    ...clientCreateFields.map(
       (field) => `    ${field.name}: data.${field.name} as ${tsTypeFor(field.type)},`,
     ),
     `  };`,
@@ -132,6 +158,12 @@ function renderModel(entity: CodegenEntity): string {
     '',
   ];
   return lines.join('\n');
+}
+
+function effectiveClientWritableFields(fields: CodegenField[]): CodegenField[] {
+  const client = clientWritableFields(fields);
+  if (client.length > 0) return client;
+  return [{ name: 'title', type: 'string', required: true, label: 'title' }];
 }
 
 function effectiveWritableFields(fields: CodegenField[]): CodegenField[] {
@@ -222,6 +254,12 @@ function renderRepo(entity: CodegenEntity): string {
     `  return [...store.values()];`,
     `}`,
     '',
+    `export function list${entity.name}By(field: string, value: string): ${entity.name}[] {`,
+    `  return [...store.values()].filter(`,
+    `    (item) => String((item as unknown as Record<string, unknown>)[field]) === value,`,
+    `  );`,
+    `}`,
+    '',
     `export function get${entity.name}(id: string): ${entity.name} | undefined {`,
     `  return store.get(id);`,
     `}`,
@@ -251,27 +289,96 @@ function renderRepo(entity: CodegenEntity): string {
     `  return store.delete(id);`,
     `}`,
     '',
+    `export function delete${entity.name}By(field: string, value: string): number {`,
+    `  let removed = 0;`,
+    `  for (const [id, item] of store) {`,
+    `    if (String((item as unknown as Record<string, unknown>)[field]) === value) {`,
+    `      store.delete(id);`,
+    `      removed += 1;`,
+    `    }`,
+    `  }`,
+    `  return removed;`,
+    `}`,
+    '',
   ].join('\n');
 }
 
-function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
+function renderCrudRoutes(entity: CodegenEntity, contract: CodegenContract): string {
+  const hasAuth = contract.hasAuth;
   const base = `/api/${entity.plural}`;
-  const authImport = hasAuth ? `import { requireAuth } from '../auth/middleware.ts';\n` : '';
+  const owner = ownershipField(entity);
+  const authImport = hasAuth ? `import { requireAuthUser } from '../auth/middleware.ts';\n` : '';
   const authGuard = hasAuth
     ? [
-        `    const authError = requireAuth(req);`,
-        `    if (authError) {`,
-        `      sendJson(res, authError.status, { error: authError.error });`,
+        `    const auth = requireAuthUser(req);`,
+        `    if ('status' in auth) {`,
+        `      sendJson(res, auth.status, { error: auth.error });`,
         `      return true;`,
         `    }`,
         ``,
       ].join('\n')
     : '';
 
+  const parentImports = entity.relations
+    .filter((relation) => !relation.targetIsAuthUser)
+    .map((relation) => {
+      const parent = contract.crudEntities.find((item) => item.name === relation.target);
+      if (!parent) return undefined;
+      return `import { get${parent.name} } from '../repos/${parent.plural}-repo.ts';`;
+    })
+    .filter((line): line is string => line !== undefined);
+
+  const childImportBlocks: string[] = [];
+  for (const child of entity.children) {
+    childImportBlocks.push(
+      `import { parse${child.name}Create } from '../models/${child.plural}.ts';`,
+      `import {`,
+      `  create${child.name},`,
+      `  delete${child.name}By,`,
+      `  list${child.name}By,`,
+      `} from '../repos/${child.plural}-repo.ts';`,
+    );
+  }
+
+  const fkCreateCheck = renderFkChecks(entity, 'parsed', 'create');
+  const fkUpdateCheck = renderFkChecks(entity, 'parsed', 'update');
+  const spoofGuard = owner
+    ? [
+        `    {`,
+        `      const rawOwner = (body.value as Record<string, unknown>).${owner.name};`,
+        `      if (rawOwner !== undefined && rawOwner !== null && String(rawOwner) !== auth.user.id) {`,
+        `        sendJson(res, 400, { error: ${escapeTsString(
+          `${owner.name} must match the authenticated user`,
+        )} });`,
+        `        return true;`,
+        `      }`,
+        `    }`,
+      ]
+    : [];
+  const ownerPatchGuard = owner
+    ? [
+        `    if (`,
+        `      body.value !== null &&`,
+        `      typeof body.value === 'object' &&`,
+        `      Object.prototype.hasOwnProperty.call(body.value, ${escapeTsString(owner.name)})`,
+        `    ) {`,
+        `      sendJson(res, 400, { error: ${escapeTsString(`${owner.name} cannot be changed`)} });`,
+        `      return true;`,
+        `    }`,
+      ]
+    : [];
+  const createCall = owner
+    ? `    sendJson(res, 201, create${entity.name}({ ...parsed, ${owner.name}: auth.user.id }));`
+    : `    sendJson(res, 201, create${entity.name}(parsed));`;
+
+  const nestedHandlers = renderNestedChildHandlers(entity, contract, authGuard);
+
   return [
     `import type { IncomingMessage, ServerResponse } from 'node:http';`,
     '',
     authImport.trimEnd(),
+    ...parentImports,
+    ...childImportBlocks,
     `import {`,
     `  parse${entity.name}Create,`,
     `  parse${entity.name}Update,`,
@@ -287,7 +394,7 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     '',
     `const BASE = ${escapeTsString(base)};`,
     '',
-    `/** Handle CRUD for ${entity.label}. Returns true when the request was consumed. */`,
+    `/** Handle CRUD (+ nested children) for ${entity.label}. Returns true when consumed. */`,
     `export async function handle${entity.name}Routes(`,
     `  req: IncomingMessage,`,
     `  res: ServerResponse,`,
@@ -313,9 +420,13 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     `      sendJson(res, 400, { error: parsed.error });`,
     `      return true;`,
     `    }`,
-    `    sendJson(res, 201, create${entity.name}(parsed));`,
+    ...spoofGuard,
+    ...fkCreateCheck,
+    createCall,
     `    return true;`,
     `  }`,
+    '',
+    ...nestedHandlers,
     '',
     `  const match = path.match(new RegExp(\`^\${BASE}/([^/]+)$\`));`,
     `  if (!match) return false;`,
@@ -344,11 +455,13 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     `      sendJson(res, body.status, { error: body.error });`,
     `      return true;`,
     `    }`,
+    ...ownerPatchGuard,
     `    const parsed = parse${entity.name}Update(body.value);`,
     `    if ('error' in parsed) {`,
     `      sendJson(res, 400, { error: parsed.error });`,
     `      return true;`,
     `    }`,
+    ...fkUpdateCheck,
     `    const updated = update${entity.name}(id, parsed);`,
     `    if (!updated) {`,
     `      sendJson(res, 404, { error: 'Not Found' });`,
@@ -360,6 +473,7 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
     '',
     `  if (method === 'DELETE') {`,
     authGuard,
+    ...renderCascadeOnDelete(entity),
     `    if (!delete${entity.name}(id)) {`,
     `      sendJson(res, 404, { error: 'Not Found' });`,
     `      return true;`,
@@ -374,6 +488,164 @@ function renderCrudRoutes(entity: CodegenEntity, hasAuth: boolean): string {
   ]
     .filter((line) => line !== undefined)
     .join('\n');
+}
+
+function renderFkChecks(
+  entity: CodegenEntity,
+  parsedVar: string,
+  mode: 'create' | 'update',
+): string[] {
+  const lines: string[] = [];
+  for (const field of entity.fields) {
+    const relation = field.relation;
+    // Ownership FKs are set from the auth token, not the client body.
+    if (!relation || relation.targetIsAuthUser) continue;
+    const valueExpr =
+      mode === 'update'
+        ? `${parsedVar}.${field.name} !== undefined ? ${parsedVar}.${field.name} : undefined`
+        : `${parsedVar}.${field.name}`;
+    if (mode === 'update') {
+      lines.push(`    if (${parsedVar}.${field.name} !== undefined) {`);
+      lines.push(...renderParentLookup(relation, `${parsedVar}.${field.name}`, '      '));
+      lines.push(`    }`);
+    } else {
+      lines.push(...renderParentLookup(relation, valueExpr, '    '));
+    }
+  }
+  return lines;
+}
+
+function renderParentLookup(
+  relation: CodegenBelongsTo,
+  valueExpr: string,
+  indent: string,
+): string[] {
+  const notFound = escapeTsString(`${relation.target} not found`);
+  return [
+    `${indent}if (!get${relation.target}(${valueExpr})) {`,
+    `${indent}  sendJson(res, 404, { error: ${notFound} });`,
+    `${indent}  return true;`,
+    `${indent}}`,
+  ];
+}
+
+function renderCascadeOnDelete(entity: CodegenEntity): string[] {
+  if (entity.children.length === 0) return [];
+  const lines: string[] = [
+    `    if (!get${entity.name}(id)) {`,
+    `      sendJson(res, 404, { error: 'Not Found' });`,
+    `      return true;`,
+    `    }`,
+  ];
+  for (const child of entity.children) {
+    if (child.onDelete === 'restrict') {
+      lines.push(
+        `    if (list${child.name}By(${escapeTsString(child.foreignKey)}, id).length > 0) {`,
+        `      sendJson(res, 409, { error: ${escapeTsString(
+          `Cannot delete ${entity.label}: related ${child.pluralLabel} exist`,
+        )} });`,
+        `      return true;`,
+        `    }`,
+      );
+    }
+  }
+  for (const child of entity.children) {
+    if (child.onDelete === 'cascade') {
+      lines.push(`    delete${child.name}By(${escapeTsString(child.foreignKey)}, id);`);
+    }
+  }
+  return lines;
+}
+
+function renderNestedChildHandlers(
+  entity: CodegenEntity,
+  contract: CodegenContract,
+  authGuard: string,
+): string[] {
+  const lines: string[] = [];
+  for (const child of entity.children) {
+    const childEntity = contract.crudEntities.find((item) => item.name === child.name);
+    if (!childEntity) continue;
+    const param = `${entity.varName}Id`;
+    const postAuth = authGuard
+      ? authGuard
+          .split('\n')
+          .map((line) => (line.trim() === '' ? '' : `      ${line.trim()}`))
+          .join('\n') + '\n'
+      : '';
+    // Other non-ownership FKs on the child still need parent checks; path FK is injected.
+    const otherFkChecks = renderFkChecks(
+      {
+        ...childEntity,
+        fields: childEntity.fields.filter((field) => field.name !== child.foreignKey),
+      },
+      'parsed',
+      'create',
+    ).map((line) => `    ${line}`);
+    const childOwner = ownershipField(childEntity);
+    const nestedSpoofGuard = childOwner
+      ? [
+          `        {`,
+          `          const rawOwner = (body.value as Record<string, unknown>).${childOwner.name};`,
+          `          if (rawOwner !== undefined && rawOwner !== null && String(rawOwner) !== auth.user.id) {`,
+          `            sendJson(res, 400, { error: ${escapeTsString(
+            `${childOwner.name} must match the authenticated user`,
+          )} });`,
+          `            return true;`,
+          `          }`,
+          `        }`,
+        ]
+      : [];
+    const nestedCreateCall = childOwner
+      ? `        sendJson(res, 201, create${child.name}({ ...parsed, ${childOwner.name}: auth.user.id }));`
+      : `        sendJson(res, 201, create${child.name}(parsed));`;
+
+    lines.push(
+      `  {`,
+      `    const nested = path.match(new RegExp(\`^\${BASE}/([^/]+)/${child.plural}$\`));`,
+      `    if (nested) {`,
+      `      let ${param}: string;`,
+      `      try {`,
+      `        ${param} = decodeURIComponent(nested[1]!);`,
+      `      } catch {`,
+      `        sendJson(res, 400, { error: 'Invalid path encoding' });`,
+      `        return true;`,
+      `      }`,
+      `      if (!get${entity.name}(${param})) {`,
+      `        sendJson(res, 404, { error: ${escapeTsString(`${entity.label} not found`)} });`,
+      `        return true;`,
+      `      }`,
+      `      if (method === 'GET') {`,
+      `        sendJson(res, 200, list${child.name}By(${escapeTsString(child.foreignKey)}, ${param}));`,
+      `        return true;`,
+      `      }`,
+      `      if (method === 'POST') {`,
+      postAuth,
+      `        const body = await readJsonBody(req);`,
+      `        if ('error' in body) {`,
+      `          sendJson(res, body.status, { error: body.error });`,
+      `          return true;`,
+      `        }`,
+      `        const raw = (body.value ?? {}) as Record<string, unknown>;`,
+      `        raw[${escapeTsString(child.foreignKey)}] = ${param};`,
+      `        const parsed = parse${child.name}Create(raw);`,
+      `        if ('error' in parsed) {`,
+      `          sendJson(res, 400, { error: parsed.error });`,
+      `          return true;`,
+      `        }`,
+      ...nestedSpoofGuard,
+      ...otherFkChecks,
+      nestedCreateCall,
+      `        return true;`,
+      `      }`,
+      `      sendJson(res, 405, { error: 'Method Not Allowed' });`,
+      `      return true;`,
+      `    }`,
+      `  }`,
+      '',
+    );
+  }
+  return lines;
 }
 
 function renderHttpHelpers(): string {
@@ -506,6 +778,12 @@ function renderAuthStore(): string {
     `  return user ? publicUser(user) : undefined;`,
     `}`,
     '',
+    `/** Look up a registered user by id (for belongs-to userId FK checks). */`,
+    `export function getUserById(id: string): Omit<AuthUser, 'passwordHash'> | undefined {`,
+    `  const user = users.get(id);`,
+    `  return user ? publicUser(user) : undefined;`,
+    `}`,
+    '',
     `function publicUser(user: AuthUser): Omit<AuthUser, 'passwordHash'> {`,
     `  return { id: user.id, email: user.email, createdAt: user.createdAt };`,
     `}`,
@@ -517,20 +795,21 @@ function renderAuthMiddleware(): string {
   return [
     `import type { IncomingMessage } from 'node:http';`,
     '',
-    `import { userFromToken } from './store.ts';`,
+    `import { userFromToken, type AuthUser } from './store.ts';`,
     '',
-    `export function requireAuth(`,
+    `export function requireAuthUser(`,
     `  req: IncomingMessage,`,
-    `): { status: number; error: string } | null {`,
+    `): { user: Omit<AuthUser, 'passwordHash'> } | { status: number; error: string } {`,
     `  const header = req.headers.authorization;`,
     `  if (header === undefined || !header.startsWith('Bearer ')) {`,
     `    return { status: 401, error: 'Missing Bearer token' };`,
     `  }`,
     `  const token = header.slice('Bearer '.length).trim();`,
-    `  if (!userFromToken(token)) {`,
+    `  const user = userFromToken(token);`,
+    `  if (!user) {`,
     `    return { status: 401, error: 'Invalid token' };`,
     `  }`,
-    `  return null;`,
+    `  return { user };`,
     `}`,
     '',
   ].join('\n');
@@ -674,11 +953,13 @@ function renderServer(contract: CodegenContract, app: { name: string; slug: stri
 }
 
 function renderServerTest(contract: CodegenContract): string {
-  const entity = contract.crudEntities[0];
+  // Prefer a parent entity with children so nested/cascade tests are emitted.
+  const entity =
+    contract.crudEntities.find((item) => item.children.length > 0) ?? contract.crudEntities[0];
   const crudTests = entity
     ? contract.hasAuth
-      ? renderAuthCrudTests(entity)
-      : renderOpenCrudTests(entity)
+      ? renderAuthCrudTests(entity, contract)
+      : renderOpenCrudTests(entity, contract)
     : [];
 
   return [
@@ -732,16 +1013,21 @@ function renderServerTest(contract: CodegenContract): string {
   ].join('\n');
 }
 
-function renderOpenCrudTests(entity: CodegenEntity): string[] {
+function renderOpenCrudTests(entity: CodegenEntity, contract: CodegenContract): string[] {
   const base = `/api/${entity.plural}`;
+  const setup = renderRelationTestSetup(entity, contract, false);
   const createObject = renderSampleCreateObject(entity.fields);
-  const primary = sampleCreateFields(entity.fields)[0]!;
+  const primary =
+    sampleCreateFields(entity.fields).find((field) => field.relation === undefined) ??
+    sampleCreateFields(entity.fields)[0]!;
   const createAssert = sampleValueLiteral(primary, 'create');
   const patchObject = `{\n    ${primary.name}: ${sampleValueLiteral(primary, 'patch')},\n  }`;
   const patchAssert = sampleValueLiteral(primary, 'patch');
+  const relationTests = renderRelationExtraTests(entity, contract, false);
   return [
     '',
     `test('CRUD ${entity.plural} create/list/get/patch/delete', async () => {`,
+    ...setup,
     `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: { 'content-type': 'application/json' },`,
@@ -774,12 +1060,332 @@ function renderOpenCrudTests(entity: CodegenEntity): string[] {
     `  const res = await fetch(\`\${baseUrl}${base}/%E0%A4%A\`);`,
     `  assert.equal(res.status, 400);`,
     `});`,
+    ...relationTests,
   ];
 }
 
-function renderAuthCrudTests(entity: CodegenEntity): string[] {
+/** Ensure parent rows (and auth user) exist so FK samples of `'1'` resolve. */
+function renderRelationTestSetup(
+  entity: CodegenEntity,
+  contract: CodegenContract,
+  withAuthHeader: boolean,
+): string[] {
+  const lines: string[] = [];
+  const authHeader = withAuthHeader ? `,\n      authorization: \`Bearer \${token}\`` : '';
+  for (const field of entity.fields) {
+    const relation = field.relation;
+    if (!relation || relation.targetIsAuthUser) continue;
+    const parent = contract.crudEntities.find((item) => item.name === relation.target);
+    if (!parent) continue;
+    // Parents of the parent (e.g. none for Post) — only one level for tests.
+    // Ownership FKs are set from the auth token, not the sample body.
+    const parentBody = renderSampleCreateObject(
+      parent.fields.filter((item) => item.relation === undefined),
+    );
+    lines.push(
+      `  const parentRes = await fetch(\`\${baseUrl}/api/${parent.plural}\`, {`,
+      `    method: 'POST',`,
+      `    headers: { 'content-type': 'application/json'${authHeader} },`,
+      `    body: JSON.stringify(${parentBody}),`,
+      `  });`,
+      `  assert.equal(parentRes.status, 201);`,
+      `  const parentItem = (await parentRes.json()) as { id: string };`,
+      `  assert.equal(parentItem.id, '1');`,
+    );
+  }
+  return lines;
+}
+
+function renderRelationExtraTests(
+  entity: CodegenEntity,
+  contract: CodegenContract,
+  withAuth: boolean,
+): string[] {
+  const lines: string[] = [];
+  const fkField = entity.fields.find((field) => field.relation && !field.relation.targetIsAuthUser);
+  if (!fkField?.relation) {
+    // Still test children nested routes when this entity is a parent.
+  } else {
+    const parent = contract.crudEntities.find((item) => item.name === fkField.relation!.target);
+    if (parent) {
+      const base = `/api/${entity.plural}`;
+      // Force invalid parent id for 404 test by replacing sample — build manually.
+      const createFields = sampleCreateFields(entity.fields);
+      const body404Lines = createFields.map((field) =>
+        field.name === fkField.name
+          ? `    ${field.name}: 'missing-parent',`
+          : `    ${field.name}: ${sampleValueLiteral(field, 'create')},`,
+      );
+      const body400Lines = createFields
+        .filter((field) => field.name !== fkField.name)
+        .map((field) => `    ${field.name}: ${sampleValueLiteral(field, 'create')},`);
+
+      const authHeaders = withAuth
+        ? [
+            `    headers: {`,
+            `      'content-type': 'application/json',`,
+            `      authorization: \`Bearer \${token}\`,`,
+            `    },`,
+          ]
+        : [`    headers: { 'content-type': 'application/json' },`];
+
+      const authSetup = withAuth
+        ? [
+            `  const registered = await fetch(\`\${baseUrl}/api/auth/register\`, {`,
+            `    method: 'POST',`,
+            `    headers: { 'content-type': 'application/json' },`,
+            `    body: JSON.stringify({ email: 'fk@example.com', password: 'secret' }),`,
+            `  });`,
+            `  assert.ok(registered.status === 201 || registered.status === 409);`,
+            `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
+            `    method: 'POST',`,
+            `    headers: { 'content-type': 'application/json' },`,
+            `    body: JSON.stringify({ email: 'fk@example.com', password: 'secret' }),`,
+            `  });`,
+            `  const { token } = (await login.json()) as { token: string };`,
+          ]
+        : [];
+
+      lines.push(
+        '',
+        `test('FK ${fkField.name} missing returns 400; unknown parent returns 404', async () => {`,
+        ...authSetup,
+        ...renderRelationTestSetup(entity, contract, withAuth),
+        `  const missing = await fetch(\`\${baseUrl}${base}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify({`,
+        ...body400Lines,
+        `    }),`,
+        `  });`,
+        `  assert.equal(missing.status, 400);`,
+        '',
+        `  const unknown = await fetch(\`\${baseUrl}${base}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify({`,
+        ...body404Lines,
+        `    }),`,
+        `  });`,
+        `  assert.equal(unknown.status, 404);`,
+        `});`,
+      );
+    }
+  }
+
+  if (entity.children.length > 0) {
+    const child = entity.children[0]!;
+    const childEntity = contract.crudEntities.find((item) => item.name === child.name);
+    if (childEntity) {
+      const nested = `/api/${entity.plural}`;
+      // Skip path FK and auth-user ownership FK — ownership comes from the token.
+      const childWritable = sampleCreateFields(
+        childEntity.fields.filter(
+          (field) => field.name !== child.foreignKey && field.relation?.targetIsAuthUser !== true,
+        ),
+      );
+      const childBodyLines = childWritable.map(
+        (field) => `    ${field.name}: ${sampleValueLiteral(field, 'create')},`,
+      );
+      const authHeaders = withAuth
+        ? [
+            `    headers: {`,
+            `      'content-type': 'application/json',`,
+            `      authorization: \`Bearer \${token}\`,`,
+            `    },`,
+          ]
+        : [`    headers: { 'content-type': 'application/json' },`];
+      const authSetup = withAuth
+        ? [
+            `  const registered = await fetch(\`\${baseUrl}/api/auth/register\`, {`,
+            `    method: 'POST',`,
+            `    headers: { 'content-type': 'application/json' },`,
+            `    body: JSON.stringify({ email: 'nest@example.com', password: 'secret' }),`,
+            `  });`,
+            `  assert.equal(registered.status, 201);`,
+            `  const nestUser = (await registered.json()) as { id: string };`,
+            `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
+            `    method: 'POST',`,
+            `    headers: { 'content-type': 'application/json' },`,
+            `    body: JSON.stringify({ email: 'nest@example.com', password: 'secret' }),`,
+            `  });`,
+            `  const { token } = (await login.json()) as { token: string };`,
+          ]
+        : [];
+
+      const parentBodyLines = sampleCreateFields(entity.fields)
+        .filter((field) => field.relation?.targetIsAuthUser !== true)
+        .map((field) => `    ${field.name}: ${sampleValueLiteral(field, 'create')},`);
+
+      const childOwner = ownershipField(childEntity);
+      const childFk404Lines = sampleCreateFields(childEntity.fields).map((field) =>
+        field.name === child.foreignKey
+          ? `    ${field.name}: 'missing-parent',`
+          : `    ${field.name}: ${sampleValueLiteral(field, 'create')},`,
+      );
+      const childFk400Lines = sampleCreateFields(childEntity.fields)
+        .filter((field) => field.name !== child.foreignKey)
+        .map((field) => `    ${field.name}: ${sampleValueLiteral(field, 'create')},`);
+
+      const nestedOwnershipAssert =
+        childOwner && withAuth
+          ? [
+              `  assert.equal(`,
+              `    (childItem as { ${childOwner.name}?: string }).${childOwner.name},`,
+              `    nestUser.id,`,
+              `  );`,
+            ]
+          : [];
+
+      lines.push(
+        '',
+        `test('nested /api/${entity.plural}/:id/${child.plural} list/create and cascade delete', async () => {`,
+        ...authSetup,
+        `  const parentBody: Record<string, unknown> = {`,
+        ...parentBodyLines,
+        `  };`,
+        `  const parentCreated = await fetch(\`\${baseUrl}${nested}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify(parentBody),`,
+        `  });`,
+        `  assert.equal(parentCreated.status, 201);`,
+        `  const parent = (await parentCreated.json()) as { id: string };`,
+        '',
+        `  const nestedCreate = await fetch(\`\${baseUrl}${nested}/\${parent.id}/${child.plural}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify({`,
+        ...childBodyLines,
+        `    }),`,
+        `  });`,
+        `  assert.equal(nestedCreate.status, 201);`,
+        `  const childItem = (await nestedCreate.json()) as { id: string; ${child.foreignKey}: string };`,
+        `  assert.equal(childItem.${child.foreignKey}, parent.id);`,
+        ...nestedOwnershipAssert,
+        '',
+        `  const nestedList = await fetch(\`\${baseUrl}${nested}/\${parent.id}/${child.plural}\`);`,
+        `  assert.equal(nestedList.status, 200);`,
+        `  assert.equal(((await nestedList.json()) as unknown[]).length, 1);`,
+        '',
+        `  const missingFk = await fetch(\`\${baseUrl}/api/${child.plural}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify({`,
+        ...childFk400Lines,
+        `    }),`,
+        `  });`,
+        `  assert.equal(missingFk.status, 400);`,
+        '',
+        `  const unknownParent = await fetch(\`\${baseUrl}/api/${child.plural}\`, {`,
+        `    method: 'POST',`,
+        ...authHeaders,
+        `    body: JSON.stringify({`,
+        ...childFk404Lines,
+        `    }),`,
+        `  });`,
+        `  assert.equal(unknownParent.status, 404);`,
+        '',
+        `  const deleted = await fetch(\`\${baseUrl}${nested}/\${parent.id}\`, {`,
+        `    method: 'DELETE',`,
+        ...(withAuth ? [`    headers: { authorization: \`Bearer \${token}\` },`] : []),
+        `  });`,
+        `  assert.equal(deleted.status, 204);`,
+        '',
+        `  const childrenAfter = await fetch(\`\${baseUrl}/api/${child.plural}\`);`,
+        `  assert.equal(childrenAfter.status, 200);`,
+        `  assert.equal(((await childrenAfter.json()) as unknown[]).length, 0);`,
+        `});`,
+      );
+    }
+  }
+
+  return lines;
+}
+
+function renderAuthCrudTests(entity: CodegenEntity, contract: CodegenContract): string[] {
   const base = `/api/${entity.plural}`;
   const createObject = renderSampleCreateObject(entity.fields);
+  const owner = ownershipField(entity);
+  const relationTests = renderRelationExtraTests(entity, contract, true);
+  const ownershipAssert = owner
+    ? [
+        `  assert.equal(`,
+        `    (item as { ${owner.name}?: string }).${owner.name},`,
+        `    registeredUser.id,`,
+        `  );`,
+      ]
+    : [];
+  const spoofTests = owner
+    ? [
+        '',
+        `test('POST ${entity.plural} rejects spoofed ${owner.name}', async () => {`,
+        `  const registered = await fetch(\`\${baseUrl}/api/auth/register\`, {`,
+        `    method: 'POST',`,
+        `    headers: { 'content-type': 'application/json' },`,
+        `    body: JSON.stringify({ email: 'owner@example.com', password: 'secret' }),`,
+        `  });`,
+        `  assert.equal(registered.status, 201);`,
+        `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
+        `    method: 'POST',`,
+        `    headers: { 'content-type': 'application/json' },`,
+        `    body: JSON.stringify({ email: 'owner@example.com', password: 'secret' }),`,
+        `  });`,
+        `  const { token } = (await login.json()) as { token: string };`,
+        ...renderRelationTestSetup(entity, contract, true),
+        `  const spoofBody = { ...(${createObject}), ${owner.name}: 'spoofed-user' };`,
+        `  const spoofed = await fetch(\`\${baseUrl}${base}\`, {`,
+        `    method: 'POST',`,
+        `    headers: {`,
+        `      'content-type': 'application/json',`,
+        `      authorization: \`Bearer \${token}\`,`,
+        `    },`,
+        `    body: JSON.stringify(spoofBody),`,
+        `  });`,
+        `  assert.equal(spoofed.status, 400);`,
+        `});`,
+        '',
+        `test('PATCH ${entity.plural} cannot change ${owner.name}', async () => {`,
+        `  const registered = await fetch(\`\${baseUrl}/api/auth/register\`, {`,
+        `    method: 'POST',`,
+        `    headers: { 'content-type': 'application/json' },`,
+        `    body: JSON.stringify({ email: 'patch-owner@example.com', password: 'secret' }),`,
+        `  });`,
+        `  assert.equal(registered.status, 201);`,
+        `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
+        `    method: 'POST',`,
+        `    headers: { 'content-type': 'application/json' },`,
+        `    body: JSON.stringify({ email: 'patch-owner@example.com', password: 'secret' }),`,
+        `  });`,
+        `  const loginBody = (await login.json()) as { token: string; user: { id: string } };`,
+        `  const token = loginBody.token;`,
+        `  const registeredUser = loginBody.user;`,
+        ...renderRelationTestSetup(entity, contract, true),
+        `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
+        `    method: 'POST',`,
+        `    headers: {`,
+        `      'content-type': 'application/json',`,
+        `      authorization: \`Bearer \${token}\`,`,
+        `    },`,
+        `    body: JSON.stringify(${createObject}),`,
+        `  });`,
+        `  assert.equal(created.status, 201);`,
+        `  const item = (await created.json()) as { id: string; ${owner.name}: string };`,
+        `  assert.equal(item.${owner.name}, registeredUser.id);`,
+        `  const patched = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
+        `    method: 'PATCH',`,
+        `    headers: {`,
+        `      'content-type': 'application/json',`,
+        `      authorization: \`Bearer \${token}\`,`,
+        `    },`,
+        `    body: JSON.stringify({ ${owner.name}: 'other-user' }),`,
+        `  });`,
+        `  assert.equal(patched.status, 400);`,
+        `  const got = await fetch(\`\${baseUrl}${base}/\${item.id}\`);`,
+        `  assert.equal(((await got.json()) as { ${owner.name}: string }).${owner.name}, registeredUser.id);`,
+        `});`,
+      ]
+    : [];
   return [
     '',
     `test('POST ${entity.plural} without token returns 401', async () => {`,
@@ -798,6 +1404,7 @@ function renderAuthCrudTests(entity: CodegenEntity): string[] {
     `    body: JSON.stringify({ email: 'user@example.com', password: 'secret' }),`,
     `  });`,
     `  assert.equal(registered.status, 201);`,
+    `  const registeredUser = (await registered.json()) as { id: string };`,
     '',
     `  const login = await fetch(\`\${baseUrl}/api/auth/login\`, {`,
     `    method: 'POST',`,
@@ -808,16 +1415,19 @@ function renderAuthCrudTests(entity: CodegenEntity): string[] {
     `  const { token } = (await login.json()) as { token: string };`,
     `  assert.ok(token.length > 0);`,
     '',
+    ...renderRelationTestSetup(entity, contract, true),
+    `  const createBody: Record<string, unknown> = ${createObject};`,
     `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: {`,
     `      'content-type': 'application/json',`,
     `      authorization: \`Bearer \${token}\`,`,
     `    },`,
-    `    body: JSON.stringify(${createObject}),`,
+    `    body: JSON.stringify(createBody),`,
     `  });`,
     `  assert.equal(created.status, 201);`,
     `  const item = (await created.json()) as { id: string };`,
+    ...ownershipAssert,
     '',
     `  const deleted = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
     `    method: 'DELETE',`,
@@ -825,10 +1435,12 @@ function renderAuthCrudTests(entity: CodegenEntity): string[] {
     `  });`,
     `  assert.equal(deleted.status, 204);`,
     `});`,
+    ...spoofTests,
     '',
     `test('malformed percent-encoding returns 400', async () => {`,
     `  const res = await fetch(\`\${baseUrl}${base}/%E0%A4%A\`);`,
     `  assert.equal(res.status, 400);`,
     `});`,
+    ...relationTests,
   ];
 }

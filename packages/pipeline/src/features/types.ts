@@ -1,4 +1,4 @@
-import type { FeatureInput, StackConstraints } from '@aaf/core';
+import type { FeatureInput, InferredRelation, StackConstraints } from '@aaf/core';
 
 import type { TemplateId } from './catalog.js';
 
@@ -16,6 +16,11 @@ export interface FeatureExtraction {
   features: FeatureInput[];
   /** Obvious PascalCase entity names (also mirrored as CRUD features). */
   entities: string[];
+  /**
+   * Belongs-to relations inferred from `CATALOG_RELATIONS` for entities that
+   * survived negation. Empty when no pairs match. Planner re-applies the same map.
+   */
+  relations: InferredRelation[];
   /** Whether the prompt asks for a web UI. */
   ui: boolean;
   /** Whether the prompt asks for an HTTP API (default `true` when ambiguous). */

@@ -3,6 +3,7 @@ import type { FeatureInput, StackConstraints } from '@aaf/core';
 import {
   ENTITY_RULES,
   FEATURE_RULES,
+  inferCatalogRelations,
   patternRe,
   patternRuCase,
   type CatalogPattern,
@@ -100,16 +101,20 @@ function extractFromText(text: string, source: FeatureExtraction['source']): Fea
 
   const wantsUi = matchedCapabilityIds.has('frontend-ui');
   const wantsApi = matchedCapabilityIds.has('rest-api');
+  const hasAuth = matchedCapabilityIds.has('auth');
   // Ambiguous / feature-only prompts keep today's default: API on, UI off.
   // UI prompts that also name domain entities still need an API surface.
   const ui = wantsUi;
   const api = wantsApi || !wantsUi || entities.length > 0;
   const templateId: TemplateId = wantsUi ? 'vite-react' : 'node-api';
+  // Relations only for entities that matched (negated nouns never appear).
+  const relations = inferCatalogRelations(entities, hasAuth);
 
   return {
     templateId,
     features,
     entities,
+    relations,
     ui,
     api,
     constraints,
@@ -384,6 +389,7 @@ function coreOnlyFallback(source: FeatureExtraction['source']): FeatureExtractio
     templateId: 'node-api',
     features: [],
     entities: [],
+    relations: [],
     ui: false,
     api: true,
     constraints: {},

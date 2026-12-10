@@ -29,6 +29,15 @@ stripped and the remaining noun phrase (up to `and`/`with`/`for`/…) becomes a 
 CRUD field defaults are `id`, `title`, `createdAt`, `updatedAt`. **Comment** is the exception:
 it gets `body` (string) instead of `title` so generated APIs/UI match comment semantics.
 
+### Relations (T017)
+
+`PlanEntity.relations?` holds optional `belongs-to` links (`field`, `target`, `onDelete`).
+Plans without `relations` stay valid. The heuristic planner applies `DEFAULT_ENTITY_RELATIONS`
+(also exported as intake `CATALOG_RELATIONS`): e.g. Comment→Post (`postId`), Comment→Task when
+no Post, ownership `userId`→User when auth is present. Negated entities never appear, so they
+create no relations. Nested API routes `GET|POST /api/{parent}/:{parent}Id/{children}` are
+added for CRUD parents.
+
 ## `LlmPort`
 
 `LlmPort.complete({ system, prompt, responseFormat, maxTokens, signal }) → { text }` is the

@@ -39,9 +39,9 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T012](./T012-cli-output-cleanup.md) | CLI output cleanup (`--force` + fail-fast outDir) | Cursor | T007, T008 | done |
 | [T013](./T013-entity-feature-codegen.md) | Entity / feature codegen into templates | Cursor | T011 | done |
 | [T014](./T014-comments-entity-mapping.md) | Intake: map «комментарии»/comments to Comment entity | Cursor | T010 | done |
-| [T015](./T015-polish-codegen-intake.md) | Polish codegen + intake leftovers (T013/T014) | Cursor | T013, T014 | review |
+| [T015](./T015-polish-codegen-intake.md) | Polish codegen + intake leftovers (T013/T014) | Cursor | T013, T014 | done |
 | [T016](./T016-validate-fix-loop.md) | Generate → validate → fix loop | Cursor | T015 | review |
-| T017 | Entity relations codegen (nested routes / parent selectors) | Cursor | T015 | in_progress |
+| [T017](./T017-entity-relations.md) | Entity relations in intake and codegen | Cursor | T015 | done |
 
 \*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.
 
@@ -51,5 +51,5 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 - **Cursor** owns CLI + templates immediately (T005 ∥ T006), then pipeline/e2e after stubs exist.  
 - **T011 ∥ T012:** T011 owns `packages/generator` + `templates/`; T012 owns pipeline outDir/`--force` cleanup — do not cross.  
 - **T013 ∥ T014:** landed; T015 polishes both (Login remote token, sample create bodies, Comment slang/negation/`body`).  
-- **T016 ∥ T017:** T016 owns validator + pipeline fix-loop + CLI `--validate`; T017 owns generator relation codegen / templates — do not cross into `packages/generator/src/codegen/*` or `templates/`.  
+- **T016 ∥ T017:** T016 owns validator + pipeline fix-loop + CLI `--validate`; T017 owns intake/catalog + plan schema + generator relation codegen / templates — do not cross into each other’s paths (no T016 edits under `packages/generator/src/codegen/*` / `templates/`; no T017 edits of CLI flags / validator / `packages/pipeline/src/fix/**`).  
 - Do not touch another task’s `owns:` paths.

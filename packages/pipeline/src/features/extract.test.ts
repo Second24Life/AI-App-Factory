@@ -43,6 +43,7 @@ describe('RulesFeatureExtractor', () => {
         templateId: 'node-api',
         features: [],
         entities: [],
+        relations: [],
         ui: false,
         api: true,
         constraints: {},
@@ -564,5 +565,62 @@ describe('createFeatureExtractor', () => {
     assert.ok(result.warnings.some((w) => /fell back to deterministic rules/i.test(w)));
     assert.ok(result.entities.includes('Todo'));
     assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
+  });
+});
+
+describe('catalog relations (T017)', () => {
+  const extractor = new RulesFeatureExtractor();
+
+  it('infers Comment→Post from RU blog prompt', async () => {
+    const result = await extractor.extract('блог: посты и комментарии');
+    assert.ok(result.entities.includes('Post'));
+    assert.ok(result.entities.includes('Comment'));
+    assert.ok(
+      result.relations.some(
+        (relation) =>
+          relation.child === 'Comment' && relation.target === 'Post' && relation.field === 'postId',
+      ),
+    );
+    assert.ok(!result.relations.some((relation) => relation.field === 'userId'));
+  });
+
+  it('infers Comment→Task from EN tasks with comments', async () => {
+    const result = await extractor.extract('tasks with comments');
+    assert.ok(result.entities.includes('Task'));
+    assert.ok(result.entities.includes('Comment'));
+    assert.ok(
+      result.relations.some(
+        (relation) =>
+          relation.child === 'Comment' && relation.target === 'Task' && relation.field === 'taskId',
+      ),
+    );
+  });
+
+  it('does not add user ownership without auth', async () => {
+    const result = await extractor.extract('посты и комментарии, без авторизации');
+    assert.ok(result.entities.includes('Post'));
+    assert.ok(result.entities.includes('Comment'));
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
+    assert.ok(result.relations.some((relation) => relation.field === 'postId'));
+    assert.ok(!result.relations.some((relation) => relation.field === 'userId'));
+  });
+
+  it('adds user ownership when auth is present', async () => {
+    const result = await extractor.extract('notes API with login');
+    assert.ok(result.entities.includes('Note'));
+    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
+    assert.ok(
+      result.relations.some(
+        (relation) =>
+          relation.child === 'Note' && relation.target === 'User' && relation.field === 'userId',
+      ),
+    );
+  });
+
+  it('does not relate negated Comment', async () => {
+    const result = await extractor.extract('блог с постами без комментариев');
+    assert.ok(result.entities.includes('Post'));
+    assert.ok(!result.entities.includes('Comment'));
+    assert.deepEqual(result.relations, []);
   });
 });

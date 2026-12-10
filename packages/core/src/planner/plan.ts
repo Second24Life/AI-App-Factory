@@ -4,6 +4,7 @@ import { checkPlan } from './check.js';
 import { buildHeuristicPlan } from './heuristics.js';
 import type { LlmPort } from './llm-port.js';
 import { refineEntityFields } from './llm-refine.js';
+import { attachEntityRelations } from './relations.js';
 import type { AppPlan } from './types.js';
 
 export interface PlanAppOptions {
@@ -38,6 +39,13 @@ export async function planApp(spec: AppSpec, options: PlanAppOptions = {}): Prom
   const normalized = normalizeSpec(spec);
   let plan = buildHeuristicPlan(normalized);
   if (options.llm) plan = await refineEntityFields(plan, normalized, options.llm, options.signal);
+
+  // Re-attach catalog relations after LLM field refine so FK fields / relations survive.
+  const hasAuth = plan.modules.some((module) => module.kind === 'auth');
+  plan = {
+    ...plan,
+    entities: attachEntityRelations(plan.entities, { hasAuth }),
+  };
 
   const issues = checkPlan(plan);
   if (issues.length > 0) throw new PlanInvariantError(issues);

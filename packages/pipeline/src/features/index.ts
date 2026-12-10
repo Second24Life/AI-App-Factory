@@ -1,14 +1,18 @@
 export {
+  CATALOG_RELATIONS,
   ENTITY_RULES,
   FEATURE_RULES,
   TEMPLATE_IDS,
+  inferCatalogRelations,
   patternRe,
   patternRuCase,
   uWord,
   type CapabilityEffect,
   type CatalogPattern,
+  type DefaultEntityRelation,
   type EntityRule,
   type FeatureRule,
+  type InferredRelation,
   type RuMorphCase,
   type TemplateId,
 } from './catalog.js';

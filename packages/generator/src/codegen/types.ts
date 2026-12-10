@@ -9,6 +9,39 @@ export interface CodegenField {
   required: boolean;
   /** Human label (may contain Cyrillic / punctuation); escape when embedding. */
   label: string;
+  /**
+   * When set, this field is a belongs-to FK (`postId` → Post).
+   * Validation: 400 if missing/invalid type; 404 if parent row is missing.
+   */
+  relation?: CodegenBelongsTo;
+}
+
+export interface CodegenBelongsTo {
+  kind: 'belongs-to';
+  /** Parent entity PascalCase name (`Post` / `User`). */
+  target: string;
+  /** Parent kebab plural (`posts` / `users`). */
+  targetPlural: string;
+  /** Safe camelCase parent variable (`post`). */
+  targetVar: string;
+  /** Parent delete behaviour for this FK. */
+  onDelete: 'cascade' | 'restrict';
+  /** Parent is the auth `User` store, not a CRUD entity. */
+  targetIsAuthUser: boolean;
+}
+
+/** Inverse of belongs-to: children that point at this entity. */
+export interface CodegenChildCollection {
+  /** Child entity PascalCase name. */
+  name: string;
+  plural: string;
+  varName: string;
+  pluralVar: string;
+  /** FK field on the child (`postId`). */
+  foreignKey: string;
+  onDelete: 'cascade' | 'restrict';
+  label: string;
+  pluralLabel: string;
 }
 
 export interface CodegenEntity {
@@ -25,6 +58,10 @@ export interface CodegenEntity {
   /** Display plural label. */
   pluralLabel: string;
   fields: CodegenField[];
+  /** Belongs-to relations from this entity (may be empty). */
+  relations: CodegenBelongsTo[];
+  /** Child collections (one-to-many) pointing at this entity. */
+  children: CodegenChildCollection[];
 }
 
 export interface CodegenFeatureTodo {

@@ -117,7 +117,12 @@ non-entity features; entity nouns become CRUD features the planner turns into en
 | Capability flags | `rest-api` → `api`, `frontend-ui` → `ui` + template, `database` → constraint |
 | Entities | `Todo`, `Task`, `Note`, `Post`, `Comment`, `Product`, `Book` |
 
-`Comment` is standalone (no `postId` relation): `PlanFieldType` has no reference type yet.
+`Comment` matches RU slang (коммента / комменту / …) and EN `commenting` / `commented`
+(not `commentary`). Planner defaults give Comment a `body` field instead of `title`.
+
+**Relations** come from `CATALOG_RELATIONS` (re-export of core `DEFAULT_ENTITY_RELATIONS`):
+when both ends survive negation, intake sets `extraction.relations` and the planner attaches
+the same pairs (e.g. Comment→Post `postId`; Note/Post/…→User `userId` when auth matched).
 
 ## Development
 

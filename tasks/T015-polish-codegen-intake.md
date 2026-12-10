@@ -4,7 +4,7 @@
 id: T015
 title: Polish codegen + intake leftovers (T013/T014)
 agent: cursor
-status: review
+status: done
 assignee: cursor
 dependencies: [T013, T014]
 owns:

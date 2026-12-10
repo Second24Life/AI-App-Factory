@@ -144,6 +144,7 @@ describe('runCli', () => {
               { id: 'manage-todos', title: 'Manage todos', priority: 'must' },
             ],
             entities: ['Todo'],
+            relations: [],
             ui: false,
             api: true,
             constraints: {},
