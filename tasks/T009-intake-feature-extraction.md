@@ -40,7 +40,7 @@ Real LLM calls; full feature codegen (auth routes impl, CRUD handlers, UI pages)
 
 ## Report
 
-- **PR:** (filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/12
 - **Summary:** Deterministic intake feature extraction via RU/EN keyword catalog; features → AppSpec → planner modules/entities; optional `AppPlan.templateId`; stub emits `plan-manifest.json`; CLI `--json` shows `features` / `entities` / `templateId`. LLM extractor seam (`mode: 'llm'`) falls back to rules (offline).
 - **Blocked by:** none
 - **Notes for orchestrator:** Catalog lives in `packages/pipeline/src/features/catalog.ts`. Full template-backed codegen remains a follow-up. Compatible `AppPlan.templateId?: string` added in `@aaf/core`.
