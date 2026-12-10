@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import {
   runPipeline as defaultRunPipeline,
+  tryResolveDefaultTemplateRoot,
+  type PipelineOptions,
   type PipelineResult,
   type RunPipeline,
 } from '@aaf/pipeline';
@@ -14,7 +16,10 @@ import { CLI_NAME, CLI_VERSION } from './version.js';
 export const EXIT_OK = 0;
 export const EXIT_RUNTIME_ERROR = 1;
 export const EXIT_USAGE_ERROR = 2;
-/** Pipeline finished, but one or more stages are still stubs / not fully implemented. */
+/**
+ * Pipeline finished and wrote output, but at least one stage used a stub
+ * (e.g. `forceStub` or unknown `templateId`). Successful template generation exits `0`.
+ */
 export const EXIT_STUB = 3;
 
 export interface CliIo {
@@ -109,10 +114,11 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
   }
 
   const outDir = path.resolve(io.cwd, args.outDir);
+  const pipelineOptions = buildPipelineOptions(io.cwd, args.force);
 
   let result: PipelineResult;
   try {
-    result = await io.runPipeline({ prompt, outDir }, args.force ? { overwrite: true } : {});
+    result = await io.runPipeline({ prompt, outDir }, pipelineOptions);
   } catch (error) {
     return fail(io, args.json, 'runtime_error', errorMessage(error), EXIT_RUNTIME_ERROR);
   }
@@ -165,6 +171,16 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
   }
 
   return result.status === 'stub' ? EXIT_STUB : EXIT_OK;
+}
+
+function buildPipelineOptions(cwd: string, force: boolean): PipelineOptions {
+  const options: PipelineOptions = {};
+  if (force) options.overwrite = true;
+  const templateRoot = tryResolveDefaultTemplateRoot(cwd);
+  if (templateRoot !== undefined) {
+    options.generate = { templateRoot };
+  }
+  return options;
 }
 
 async function resolvePrompt(source: PromptSource, io: CliIo): Promise<string> {

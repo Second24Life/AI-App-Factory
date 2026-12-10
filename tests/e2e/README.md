@@ -7,12 +7,13 @@ Run them locally or via the optional nightly / manual workflow.
 
 | Test | Path | Assertion |
 |------|------|-----------|
-| CLI smoke | `smoke.test.ts` | `aaf` with `fixtures/prompt.txt` → pipeline completes (`ok` or interim `stub`), output dir written; optional `validation` summary must be `ok` when present |
+| CLI smoke | `smoke.test.ts` | `aaf` with fixture / UI prompts → template generation → validation `ok`, exit `0` |
 | Templates | `templates.test.ts` | Copy `templates/*`, substitute `{{placeholders}}`, `npm install` + `typecheck` + `build` |
 
-Intake still does **not** extract features from free text, so the smoke test does not
-require plan entities/routes — only that the stub tree was packaged and that the
-`--json` `validation` summary is present with every step `passed`.
+Smoke covers both starter templates:
+
+- **node-api** — `fixtures/prompt.txt` (notes API)
+- **vite-react** — inline React/dashboard prompt
 
 ### Skip / fail behavior (CLI smoke)
 
@@ -20,10 +21,12 @@ require plan entities/routes — only that the stub tree was packaged and that t
 |-----------|----------|
 | `packages/pipeline` or CLI bin missing | **skip** with message that T007 is required |
 | Pipeline returns `failed` / exit `1` | **fail** |
-| Pipeline returns `stub` / exit `3` | **pass** (interim while generator is stubbed) |
+| Pipeline returns `stub` / exit `3` | **fail** (template generation is required) |
 | Pipeline returns `ok` / exit `0` | **pass** |
 
-Template verification always **fails** hard if install/typecheck/build break — templates should stay healthy independently of the generator stub.
+Exit code **3** still means “stub stage used” in the CLI contract, but e2e expects
+template-backed success (`0`). Template verification always **fails** hard if
+install/typecheck/build break.
 
 ## Commands
 
@@ -42,7 +45,7 @@ node --import tsx --test tests/e2e/templates.test.ts
 
 ## Fixture
 
-`fixtures/prompt.txt` — fixed natural-language app description used by the CLI smoke.
+`fixtures/prompt.txt` — fixed natural-language app description used by the node-api CLI smoke.
 
 ## Optional CI
 

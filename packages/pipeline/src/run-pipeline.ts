@@ -1,7 +1,12 @@
 import { mkdir, readdir } from 'node:fs/promises';
 
 import { planApp, PlanInvariantError, SpecValidationError, type AppPlan } from '@aaf/core';
-import { generate, STUB_GENERATOR_ID, type GeneratedTree } from '@aaf/generator';
+import {
+  generate,
+  STUB_GENERATOR_ID,
+  tryResolveDefaultTemplateRoot,
+  type GeneratedTree,
+} from '@aaf/generator';
 import { validate, writeTree, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
@@ -58,8 +63,11 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     try {
       const generateOpts = options.generate ?? {};
       const templateId = generateOpts.templateId ?? plan.templateId;
+      const templateRoot =
+        generateOpts.templateRoot ?? tryResolveDefaultTemplateRoot() ?? undefined;
       tree = await generate(plan, {
         ...generateOpts,
+        ...(templateRoot !== undefined ? { templateRoot } : {}),
         ...(templateId !== undefined ? { templateId } : {}),
       });
     } catch (error) {

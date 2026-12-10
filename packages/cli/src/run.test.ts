@@ -56,7 +56,7 @@ describe('runCli', () => {
     assert.match(t.stdout(), /Usage:/);
     assert.match(t.stdout(), /--prompt-file/);
     assert.match(t.stdout(), /--force/);
-    assert.match(t.stdout(), /3 {2}pipeline completed/);
+    assert.match(t.stdout(), /3 {2}pipeline completed, but a stage used a stub/);
   });
 
   it('prints the version', async () => {
@@ -186,31 +186,41 @@ describe('runCli', () => {
     assert.match(t.stdout(), /stubs:\s+generate/);
   });
 
-  it('passes the prompt and absolute outDir to the pipeline', async () => {
+  it('passes the prompt, absolute outDir, and templateRoot to the pipeline', async () => {
     let seenRequest: unknown;
     let seenOptions: unknown;
     const t = fakeIo({
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
       runPipeline: async (request, options) => {
         seenRequest = request;
         seenOptions = options;
-        return stubResult();
+        return stubResult({ status: 'ok', message: 'ok', stubStages: [] });
       },
     });
     await runCli(['idea'], t.io);
-    assert.deepEqual(seenRequest, { prompt: 'idea', outDir: path.resolve(cwd, 'out') });
-    assert.deepEqual(seenOptions, {});
+    assert.deepEqual(seenRequest, {
+      prompt: 'idea',
+      outDir: path.resolve(t.io.cwd, 'out'),
+    });
+    assert.equal(typeof seenOptions, 'object');
+    const opts = seenOptions as { generate?: { templateRoot?: string } };
+    assert.ok(opts.generate?.templateRoot);
+    assert.match(opts.generate.templateRoot.replace(/\\/g, '/'), /templates$/);
   });
 
   it('passes overwrite: true when --force is set', async () => {
     let seenOptions: unknown;
     const t = fakeIo({
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
       runPipeline: async (_request, options) => {
         seenOptions = options;
-        return stubResult();
+        return stubResult({ status: 'ok', message: 'ok', stubStages: [] });
       },
     });
     await runCli(['idea', '--force'], t.io);
-    assert.deepEqual(seenOptions, { overwrite: true });
+    const opts = seenOptions as { overwrite?: boolean; generate?: { templateRoot?: string } };
+    assert.equal(opts.overwrite, true);
+    assert.ok(opts.generate?.templateRoot);
   });
 
   it('reads the prompt from --prompt-file relative to cwd', async () => {

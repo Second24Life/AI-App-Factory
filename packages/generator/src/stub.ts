@@ -1,5 +1,6 @@
-import type { AppPlan, PlanModule } from '@aaf/core';
+import type { AppPlan } from '@aaf/core';
 
+import { renderPlanManifest } from './manifest.js';
 import type { GeneratedTree, GenerateOptions } from './types.js';
 
 export const STUB_GENERATOR_ID = 'stub';
@@ -23,8 +24,8 @@ const TSCONFIG = `${JSON.stringify(
 )}\n`;
 
 /**
- * Placeholder generator: emits a tiny, deterministic TypeScript project so the
- * pipeline / CLI can integrate before templates (T006) are wired in.
+ * Placeholder generator: emits a tiny, deterministic TypeScript project.
+ * Kept as an explicit fallback when templates are unavailable or `forceStub` is set.
  *
  * Reads `plan.app`, `plan.modules`, `plan.entities`, `plan.routes`, and
  * `plan.templateId`. Full feature codegen is intentionally out of scope.
@@ -36,9 +37,9 @@ export function generateStubTree(plan: AppPlan, options: GenerateOptions = {}): 
     '.gitignore': 'node_modules\ndist\n',
     'README.md': renderReadme(plan),
     'package.json': renderPackageJson(app),
+    'plan-manifest.json': renderPlanManifest(plan, templateId),
     'src/index.ts': renderIndex(app),
     'tsconfig.json': TSCONFIG,
-    'plan-manifest.json': renderPlanManifest(plan, templateId),
   };
 
   return {
@@ -81,33 +82,6 @@ function renderReadme(plan: AppPlan): string {
     '',
   );
   return lines.join('\n');
-}
-
-function renderPlanManifest(plan: AppPlan, templateId: string | undefined): string {
-  const manifest = {
-    templateId: templateId ?? null,
-    app: plan.app,
-    modules: plan.modules.map((module: PlanModule) => ({
-      id: module.id,
-      title: module.title,
-      kind: module.kind,
-      featureIds: module.featureIds,
-      entities: module.entities,
-    })),
-    entities: plan.entities.map((entity) => ({
-      name: entity.name,
-      plural: entity.plural,
-      fields: entity.fields.map((field) => field.name),
-    })),
-    routes: plan.routes.map((route) => ({
-      kind: route.kind,
-      method: route.method,
-      path: route.path,
-      module: route.module,
-      ...(route.entity !== undefined ? { entity: route.entity } : {}),
-    })),
-  };
-  return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
 function renderPackageJson(app: PlanApp): string {
