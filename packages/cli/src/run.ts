@@ -212,10 +212,11 @@ function toFeatureSummary(result: PipelineResult): CliFeatureSummary[] {
     }));
 }
 
+/**
+ * Single source for CLI `--json` `entities`: always the planner's `plan.entities`
+ * (what the pipeline actually committed to). Intake hints are not mixed in.
+ */
 function toEntityNames(result: PipelineResult): string[] {
-  if (result.extraction?.entities !== undefined && result.extraction.entities.length > 0) {
-    return [...result.extraction.entities];
-  }
   return (result.plan?.entities ?? []).map((entity) => entity.name);
 }
 

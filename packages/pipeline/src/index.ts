@@ -10,11 +10,15 @@ export {
   LlmFeatureExtractor,
   RulesFeatureExtractor,
   TEMPLATE_IDS,
+  matchesUnnegated,
+  uWord,
 } from './features/index.js';
 export type {
+  CapabilityEffect,
   CreateFeatureExtractorOptions,
   EntityRule,
   FeatureExtraction,
+  FeatureExtractionSource,
   FeatureExtractor,
   FeatureRule,
   TemplateId,

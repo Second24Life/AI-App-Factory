@@ -14,7 +14,7 @@ pipeline (T007) and CLI (T005) can integrate before templates (T006) are wired i
 | `generateStubTree(plan, options?)` | function | Synchronous stub generator (placeholder tree). |
 | `isSafeTreePath(path)` | function | `true` for relative POSIX paths without `.`/`..`/empty segments. Check before writing to disk. |
 | `STUB_GENERATOR_ID` | constant | `'stub'` — value of `meta.generator` for stub output. |
-| `GenerateOptions` | type | `{ templateRoot?, templateId? }` — template hooks (not read by the stub yet). |
+| `GenerateOptions` | type | `{ templateRoot?, templateId? }` — template hooks. **`templateId` is recorded in `meta` / `plan-manifest.json` only; the stub does not copy files from `templates/` yet.** |
 | `GeneratedTree`, `GeneratedTreeMeta` | types | `{ files: Record<path, content>, meta: { generator, slug, templateId? } }`. |
 
 ## Input contract

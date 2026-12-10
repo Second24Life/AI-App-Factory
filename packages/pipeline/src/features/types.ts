@@ -1,6 +1,9 @@
-import type { FeatureInput } from '@aaf/core';
+import type { FeatureInput, StackConstraints } from '@aaf/core';
 
 import type { TemplateId } from './catalog.js';
+
+/** Which extractor produced the result (`llm` may still fall back to rules). */
+export type FeatureExtractionSource = 'rules' | 'llm';
 
 /**
  * Result of Spec Intake feature extraction.
@@ -17,6 +20,12 @@ export interface FeatureExtraction {
   ui: boolean;
   /** Whether the prompt asks for an HTTP API (default `true` when ambiguous). */
   api: boolean;
+  /** Stack hints derived from the prompt (e.g. database engine). */
+  constraints: StackConstraints;
+  /** Which extractor path produced this result. */
+  source: FeatureExtractionSource;
+  /** Non-fatal remarks (e.g. LLM mode fell back to rules). */
+  warnings: string[];
 }
 
 /**
@@ -26,7 +35,7 @@ export interface FeatureExtraction {
  */
 export interface FeatureExtractor {
   readonly kind: 'rules' | 'llm';
-  extract(prompt: string): FeatureExtraction;
+  extract(prompt: string): Promise<FeatureExtraction>;
 }
 
 export interface CreateFeatureExtractorOptions {

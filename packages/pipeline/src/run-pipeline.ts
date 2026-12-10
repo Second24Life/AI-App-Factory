@@ -38,7 +38,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     }
 
     currentStage = 'intake';
-    const intake = intakeFromPrompt(prompt, {
+    const intake = await intakeFromPrompt(prompt, {
       extractor: resolveFeatureExtractor(options),
     });
     extraction = intake.extraction;

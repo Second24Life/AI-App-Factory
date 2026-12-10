@@ -53,10 +53,14 @@ if (result.status === 'failed') {
 - `overwrite` — allow writing into a non-empty `outDir` (default: refuse with a `package` stage error).
 - `signal` — abort signal for the planner LLM path.
 
-Successful results include `extraction` (template, features, entities) alongside `plan`.
+Successful results include `extraction` (template, features, entities, `source`, warnings) alongside `plan`.
+CLI `--json` `entities` always come from `plan.entities` (planner output), not a mix of intake hints.
+
+`plan.templateId` / generator `meta.templateId` are recorded for later template wiring; the stub
+generator does **not** load trees from `templates/` yet.
 
 Prototype policy: **no real LLM provider and no network model calls** until a later flag lands.
-Feature catalog: see `src/features/catalog.ts` (RU + EN keywords).
+Feature catalog: see `src/features/catalog.ts` (RU + EN keywords; Unicode word boundaries).
 
 ## Development
 

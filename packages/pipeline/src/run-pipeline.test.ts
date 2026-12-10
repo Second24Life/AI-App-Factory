@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { planApp } from '@aaf/core';
 import { STUB_GENERATOR_ID } from '@aaf/generator';
 
 import { intakeFromPrompt } from './intake.js';
@@ -22,29 +23,30 @@ after(async () => {
 });
 
 describe('intakeFromPrompt', () => {
-  it('builds a canonical AppSpec from a prompt and extracts features', () => {
-    const { spec, extraction } = intakeFromPrompt('A todo list API with tags');
+  it('builds a canonical AppSpec from a prompt and extracts features', async () => {
+    const { spec, extraction } = await intakeFromPrompt('A todo list API with tags');
     assert.equal(spec.description, 'A todo list API with tags');
     assert.equal(spec.api, true);
     assert.equal(spec.ui, false);
     assert.ok(spec.name.length > 0);
     assert.ok(spec.slug.length > 0);
     assert.ok(spec.features.some((f) => f.id === 'manage-todos'));
-    assert.ok(spec.features.some((f) => f.id === 'rest-api'));
+    // REST API is an api-flag — not an AppSpec feature (avoids RestApi entity).
+    assert.ok(!spec.features.some((f) => f.id === 'rest-api'));
     assert.equal(extraction.templateId, 'node-api');
     assert.deepEqual(extraction.entities, ['Todo']);
   });
 
-  it('keeps core-only features for a vague prompt', () => {
-    const { spec, extraction } = intakeFromPrompt('A small helper utility');
+  it('keeps core-only features for a vague prompt', async () => {
+    const { spec, extraction } = await intakeFromPrompt('A small helper utility');
     assert.deepEqual(spec.features, []);
     assert.equal(spec.api, true);
     assert.equal(spec.ui, false);
     assert.deepEqual(extraction.features, []);
   });
 
-  it('rejects an empty prompt', () => {
-    assert.throws(
+  it('rejects an empty prompt', async () => {
+    await assert.rejects(
       () => intakeFromPrompt('   '),
       (error: unknown) => {
         assert.ok(error instanceof PipelineStageError);
@@ -52,6 +54,36 @@ describe('intakeFromPrompt', () => {
         return true;
       },
     );
+  });
+});
+
+describe('intake → planApp entity contract', () => {
+  async function planEntities(prompt: string): Promise<string[]> {
+    const { spec } = await intakeFromPrompt(prompt);
+    const plan = await planApp(spec);
+    return plan.entities.map((entity) => entity.name).sort();
+  }
+
+  it('React/Postgres capability prompt has no fake capability entities', async () => {
+    const names = await planEntities(
+      'React dashboard with file upload and a REST API backed by Postgres',
+    );
+    assert.equal(names.length, 0);
+    for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Database']) {
+      assert.equal(names.includes(fake), false, fake);
+    }
+  });
+
+  it('blog site prompt yields Post', async () => {
+    const names = await planEntities('Сайт блога: посты, комментарии');
+    assert.ok(names.includes('Post'));
+    assert.ok(!names.includes('FrontendUi'));
+  });
+
+  it('notes + auth prompt yields Note and User', async () => {
+    const names = await planEntities('Приложение для заметок с авторизацией и поиском');
+    assert.ok(names.includes('Note'));
+    assert.ok(names.includes('User'));
   });
 });
 
@@ -105,9 +137,13 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.ok(nonCore.length > 0, 'expected modules beyond core');
     assert.ok(nonCore.some((module) => module.kind === 'auth'));
     assert.ok(nonCore.some((module) => module.kind === 'crud'));
+    assert.ok(nonCore.some((module) => module.kind === 'feature'));
     assert.ok((result.plan?.entities.length ?? 0) > 0);
     assert.ok(result.plan?.entities.some((entity) => entity.name === 'Todo'));
     assert.ok(result.plan?.entities.some((entity) => entity.name === 'User'));
+    assert.ok(!result.plan?.entities.some((entity) => entity.name === 'RestApi'));
+    assert.ok(!result.plan?.entities.some((entity) => entity.name === 'FileUpload'));
+    assert.ok(!result.plan?.entities.some((entity) => entity.name === 'Upload'));
 
     const manifest = JSON.parse(
       await readFile(path.join(outDir, 'plan-manifest.json'), 'utf8'),

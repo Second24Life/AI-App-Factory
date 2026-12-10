@@ -22,7 +22,10 @@ export interface IntakeResult {
  * Heuristic feature extraction only (no LLM / network by default).
  * Unknown prompts keep core-only features (empty list); never throws from extraction.
  */
-export function intakeFromPrompt(prompt: string, options: IntakeOptions = {}): IntakeResult {
+export async function intakeFromPrompt(
+  prompt: string,
+  options: IntakeOptions = {},
+): Promise<IntakeResult> {
   const description = prompt.trim();
   if (description === '') {
     throw new PipelineStageError('intake', 'Prompt is empty.');
@@ -35,7 +38,7 @@ export function intakeFromPrompt(prompt: string, options: IntakeOptions = {}): I
   }
 
   const extractor = options.extractor ?? createFeatureExtractor();
-  const extraction = extractor.extract(description);
+  const extraction = await extractor.extract(description);
   const name = deriveName(description);
 
   try {
@@ -45,6 +48,9 @@ export function intakeFromPrompt(prompt: string, options: IntakeOptions = {}): I
       features: extraction.features,
       api: extraction.api,
       ui: extraction.ui,
+      ...(Object.keys(extraction.constraints).length > 0
+        ? { constraints: extraction.constraints }
+        : {}),
     });
     return { spec, extraction };
   } catch (error) {

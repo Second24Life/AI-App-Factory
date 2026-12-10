@@ -6,23 +6,24 @@ import { createFeatureExtractor, LlmFeatureExtractor, RulesFeatureExtractor } fr
 describe('RulesFeatureExtractor', () => {
   const extractor = new RulesFeatureExtractor();
 
-  it('extracts multiple features from an English prompt', () => {
-    const result = extractor.extract(
+  it('extracts multiple features from an English prompt without capability entities', async () => {
+    const result = await extractor.extract(
       'A React SPA with user login, a todo list, file upload, and search over a REST API',
     );
 
     assert.equal(result.templateId, 'vite-react');
     assert.equal(result.ui, true);
     assert.equal(result.api, true);
+    assert.equal(result.source, 'rules');
     assert.deepEqual(
       result.features.map((f) => (typeof f === 'string' ? f : f.id)).sort(),
-      ['auth', 'file-upload', 'frontend-ui', 'manage-todos', 'rest-api', 'search'].sort(),
+      ['auth', 'manage-todos', 'search', 'store'].sort(),
     );
     assert.deepEqual(result.entities, ['Todo']);
   });
 
-  it('extracts auth, API, and entities from a Russian prompt', () => {
-    const result = extractor.extract(
+  it('extracts auth and entities from a Russian prompt; UI is a flag only', async () => {
+    const result = await extractor.extract(
       'Веб-приложение на React с авторизацией, списком задач и поиском по заметкам',
     );
 
@@ -30,55 +31,188 @@ describe('RulesFeatureExtractor', () => {
     assert.equal(result.ui, true);
     assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
     assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'search'));
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'frontend-ui'));
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'frontend-ui'));
     assert.ok(result.entities.includes('Task'));
     assert.ok(result.entities.includes('Note'));
   });
 
-  it('falls back to core-only for empty / garbage prompts without throwing', () => {
+  it('falls back to core-only for empty / garbage prompts without throwing', async () => {
     for (const prompt of ['', '   ', '???', 'asdf qwer zxcv', 'просто текст без фич']) {
-      const result = extractor.extract(prompt);
+      const result = await extractor.extract(prompt);
       assert.deepEqual(result, {
         templateId: 'node-api',
         features: [],
         entities: [],
         ui: false,
         api: true,
+        constraints: {},
+        source: 'rules',
+        warnings: [],
       });
     }
   });
 
-  it('chooses node-api for an API-only prompt and detects notes + database', () => {
-    const result = extractor.extract('A notes API with SQLite database and CRUD');
+  it('chooses node-api for an API-only prompt; database becomes a constraint', async () => {
+    const result = await extractor.extract('A notes API with SQLite database and CRUD');
     assert.equal(result.templateId, 'node-api');
     assert.equal(result.ui, false);
     assert.equal(result.api, true);
     assert.ok(result.entities.includes('Note'));
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'database'));
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'rest-api'));
+    assert.equal(result.constraints.database, 'SQLite');
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'database'));
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'rest-api'));
     assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'manage-notes'));
   });
 
-  it('detects file upload keywords in Russian', () => {
-    const result = extractor.extract('Сервис с загрузкой файлов и REST API');
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'file-upload'));
-    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'rest-api'));
+  it('detects file upload keywords in Russian without emitting rest-api as a feature', async () => {
+    const result = await extractor.extract('Сервис с загрузкой файлов и REST API');
+    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'store'));
+    assert.equal(result.api, true);
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'rest-api'));
     assert.equal(result.templateId, 'node-api');
+  });
+
+  it('respects simple negation for auth', async () => {
+    const result = await extractor.extract('Приложение без авторизации для учёта задач');
+    assert.ok(!result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
+    assert.ok(result.entities.includes('Task'));
+  });
+});
+
+describe('RulesFeatureExtractor — match table (true / false positives)', () => {
+  const extractor = new RulesFeatureExtractor();
+
+  const cases: Array<{
+    prompt: string;
+    expectEntities: string[];
+    expectAuth?: boolean;
+    expectUi?: boolean;
+    expectApiFlag?: boolean;
+    expectDatabase?: string;
+    expectFeatureIds?: string[];
+    forbidFeatureIds?: string[];
+  }> = [
+    {
+      prompt: 'Вход в систему, затем список дел',
+      expectEntities: ['Todo'],
+      expectAuth: true,
+    },
+    {
+      prompt: 'Приложение для заметок с авторизацией и поиском',
+      expectEntities: ['Note'],
+      expectAuth: true,
+      expectFeatureIds: ['auth', 'search', 'manage-notes'],
+    },
+    {
+      prompt: 'Сайт блога: посты, комментарии',
+      expectEntities: ['Post'],
+      expectUi: true,
+      forbidFeatureIds: ['frontend-ui', 'rest-api'],
+    },
+    {
+      prompt: 'Написать сервис для записи клиентов',
+      expectEntities: [],
+      forbidFeatureIds: ['rest-api', 'auth'],
+    },
+    {
+      prompt: 'Капитальный ремонт: калькулятор',
+      expectEntities: [],
+      forbidFeatureIds: ['rest-api'],
+    },
+    {
+      prompt: 'Приложение, которое решает задачу учёта расходов',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-tasks'],
+    },
+    {
+      prompt: 'Bank accounts tracker',
+      expectEntities: [],
+      expectAuth: false,
+      forbidFeatureIds: ['auth'],
+    },
+    {
+      prompt: 'Приложение без авторизации для учёта задач',
+      expectEntities: ['Task'],
+      expectAuth: false,
+    },
+    {
+      prompt: 'React dashboard with file upload and a REST API backed by Postgres',
+      expectEntities: [],
+      expectUi: true,
+      expectApiFlag: true,
+      expectDatabase: 'PostgreSQL',
+      expectFeatureIds: ['store'],
+      forbidFeatureIds: ['rest-api', 'frontend-ui', 'database'],
+    },
+  ];
+
+  for (const row of cases) {
+    it(row.prompt, async () => {
+      const result = await extractor.extract(row.prompt);
+      assert.deepEqual(result.entities.sort(), [...row.expectEntities].sort());
+      if (row.expectAuth !== undefined) {
+        const hasAuth = result.features.some((f) => typeof f !== 'string' && f.id === 'auth');
+        assert.equal(hasAuth, row.expectAuth, 'auth');
+      }
+      if (row.expectUi !== undefined) {
+        assert.equal(result.ui, row.expectUi, 'ui');
+      }
+      if (row.expectApiFlag !== undefined) {
+        assert.equal(result.api, row.expectApiFlag, 'api');
+      }
+      if (row.expectDatabase !== undefined) {
+        assert.equal(result.constraints.database, row.expectDatabase);
+      }
+      for (const id of row.expectFeatureIds ?? []) {
+        assert.ok(
+          result.features.some((f) => typeof f !== 'string' && f.id === id),
+          `expected feature ${id}`,
+        );
+      }
+      for (const id of row.forbidFeatureIds ?? []) {
+        assert.ok(
+          !result.features.some((f) => typeof f !== 'string' && f.id === id),
+          `forbidden feature ${id}`,
+        );
+      }
+      // Capability flags must never appear as fake domain entities.
+      for (const fake of ['RestApi', 'FrontendUi', 'FileUpload', 'Database', 'Search']) {
+        assert.ok(!result.entities.includes(fake), `fake entity ${fake}`);
+      }
+    });
+  }
+
+  it('does not set api from false-positive Russian stems', async () => {
+    for (const prompt of [
+      'Написать сервис для записи клиентов',
+      'Капитальный ремонт: калькулятор',
+    ]) {
+      const result = await extractor.extract(prompt);
+      // No rest-api signal → default api true, but template node-api and no rest feature.
+      assert.equal(result.templateId, 'node-api');
+      assert.equal(result.ui, false);
+      assert.deepEqual(result.entities, []);
+      assert.deepEqual(
+        result.features.map((f) => (typeof f === 'string' ? f : f.id)),
+        [],
+      );
+    }
   });
 });
 
 describe('createFeatureExtractor', () => {
-  it('defaults to rules and exposes an llm seam that stays offline', () => {
+  it('defaults to rules and exposes an llm seam that warns on fallback', async () => {
     assert.equal(createFeatureExtractor().kind, 'rules');
     assert.equal(createFeatureExtractor({ mode: 'rules' }).kind, 'rules');
 
     const llm = createFeatureExtractor({ mode: 'llm' });
     assert.equal(llm.kind, 'llm');
     assert.ok(llm instanceof LlmFeatureExtractor);
-    // Seam falls back to rules — same deterministic output, no network.
-    assert.deepEqual(
-      llm.extract('todo list API with auth'),
-      new RulesFeatureExtractor().extract('todo list API with auth'),
-    );
+
+    const result = await llm.extract('todo list API with auth');
+    assert.equal(result.source, 'llm');
+    assert.ok(result.warnings.some((w) => /fell back to deterministic rules/i.test(w)));
+    assert.ok(result.entities.includes('Todo'));
+    assert.ok(result.features.some((f) => typeof f !== 'string' && f.id === 'auth'));
   });
 });

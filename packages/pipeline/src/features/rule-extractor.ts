@@ -1,4 +1,4 @@
-import type { FeatureInput } from '@aaf/core';
+import type { FeatureInput, StackConstraints } from '@aaf/core';
 
 import { ENTITY_RULES, FEATURE_RULES, type TemplateId } from './catalog.js';
 import type { FeatureExtraction, FeatureExtractor } from './types.js';
@@ -10,54 +10,77 @@ import type { FeatureExtraction, FeatureExtractor } from './types.js';
 export class RulesFeatureExtractor implements FeatureExtractor {
   readonly kind = 'rules' as const;
 
-  extract(prompt: string): FeatureExtraction {
+  async extract(prompt: string): Promise<FeatureExtraction> {
     const text = prompt.trim();
     if (text === '') {
-      return coreOnlyFallback();
+      return coreOnlyFallback('rules');
     }
 
     try {
-      return extractFromText(text);
+      return extractFromText(text, 'rules');
     } catch {
-      return coreOnlyFallback();
+      return coreOnlyFallback('rules');
     }
   }
 }
 
-/** Placeholder LLM extractor: keeps the seam, stays offline, delegates to rules. */
+/**
+ * Placeholder LLM extractor: keeps the seam, stays offline, delegates to rules
+ * and records a warning so callers can see the fallback.
+ */
 export class LlmFeatureExtractor implements FeatureExtractor {
   readonly kind = 'llm' as const;
-  private readonly fallback: FeatureExtractor;
+  private readonly fallback: RulesFeatureExtractor;
 
-  constructor(fallback: FeatureExtractor = new RulesFeatureExtractor()) {
+  constructor(fallback: RulesFeatureExtractor = new RulesFeatureExtractor()) {
     this.fallback = fallback;
   }
 
-  extract(prompt: string): FeatureExtraction {
+  async extract(prompt: string): Promise<FeatureExtraction> {
     // Real model calls land later behind a flag; never block intake on network.
-    return this.fallback.extract(prompt);
+    const result = await this.fallback.extract(prompt);
+    return {
+      ...result,
+      source: 'llm',
+      warnings: [
+        ...result.warnings,
+        'LLM feature extractor is not configured; fell back to deterministic rules.',
+      ],
+    };
   }
 }
 
-function extractFromText(text: string): FeatureExtraction {
-  const matchedFeatureIds = new Set<string>();
+function extractFromText(text: string, source: FeatureExtraction['source']): FeatureExtraction {
+  const matchedCapabilityIds = new Set<string>();
   const features: FeatureInput[] = [];
   const entities: string[] = [];
+  let constraints: StackConstraints = {};
 
   for (const rule of FEATURE_RULES) {
-    if (!rule.patterns.some((pattern) => pattern.test(text))) continue;
-    matchedFeatureIds.add(rule.id);
-    const feature: FeatureInput = {
-      id: rule.id,
+    if (!matchesUnnegated(text, rule.patterns)) continue;
+    matchedCapabilityIds.add(rule.id);
+
+    if (rule.effect === 'database') {
+      constraints = { ...constraints, database: detectDatabase(text) };
+      continue;
+    }
+    if (rule.effect === 'api-flag' || rule.effect === 'ui-flag') {
+      continue;
+    }
+
+    // spec-feature
+    const specId = rule.specId ?? rule.id;
+    if (features.some((f) => featureIdOf(f) === specId)) continue;
+    features.push({
+      id: specId,
       title: rule.title,
       priority: 'must',
       ...(rule.description !== undefined ? { description: rule.description } : {}),
-    };
-    features.push(feature);
+    });
   }
 
   for (const rule of ENTITY_RULES) {
-    if (!rule.patterns.some((pattern) => pattern.test(text))) continue;
+    if (!matchesUnnegated(text, rule.patterns)) continue;
     entities.push(rule.name);
     if (features.some((f) => featureIdOf(f) === rule.featureId)) continue;
     features.push({
@@ -67,12 +90,11 @@ function extractFromText(text: string): FeatureExtraction {
     });
   }
 
-  const wantsUi = matchedFeatureIds.has('frontend-ui');
-  const wantsApi = matchedFeatureIds.has('rest-api');
+  const wantsUi = matchedCapabilityIds.has('frontend-ui');
+  const wantsApi = matchedCapabilityIds.has('rest-api');
   // Ambiguous / feature-only prompts keep today's default: API on, UI off.
   const ui = wantsUi;
   const api = wantsApi || !wantsUi;
-
   const templateId: TemplateId = wantsUi ? 'vite-react' : 'node-api';
 
   return {
@@ -81,16 +103,51 @@ function extractFromText(text: string): FeatureExtraction {
     entities,
     ui,
     api,
+    constraints,
+    source,
+    warnings: [],
   };
 }
 
-function coreOnlyFallback(): FeatureExtraction {
+/**
+ * True when some pattern matches and the match is not preceded by a simple
+ * negation («без …», "no …", "without …", "not …").
+ */
+export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boolean {
+  for (const pattern of patterns) {
+    const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
+    const global = new RegExp(pattern.source, flags);
+    for (const match of text.matchAll(global)) {
+      const index = match.index ?? 0;
+      if (!isNegatedAt(text, index)) return true;
+    }
+  }
+  return false;
+}
+
+/** Look behind the match for «без» / no / without / not as the previous token. */
+function isNegatedAt(text: string, matchIndex: number): boolean {
+  const before = text.slice(0, matchIndex);
+  return /(?:^|[^\p{L}\p{N}])(?:без|without|no|not)\s+$/iu.test(before);
+}
+
+function detectDatabase(text: string): string {
+  if (/\bpostgres(?:ql)?\b/i.test(text) || /постгрес/i.test(text)) return 'PostgreSQL';
+  if (/\bsqlite\b/i.test(text)) return 'SQLite';
+  if (/\bmongo(?:db)?\b/i.test(text) || /монго/i.test(text)) return 'MongoDB';
+  return 'memory';
+}
+
+function coreOnlyFallback(source: FeatureExtraction['source']): FeatureExtraction {
   return {
     templateId: 'node-api',
     features: [],
     entities: [],
     ui: false,
     api: true,
+    constraints: {},
+    source,
+    warnings: [],
   };
 }
 

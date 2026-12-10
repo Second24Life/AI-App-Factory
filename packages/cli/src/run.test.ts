@@ -138,6 +138,9 @@ describe('runCli', () => {
             entities: ['Todo'],
             ui: false,
             api: true,
+            constraints: {},
+            source: 'rules',
+            warnings: [],
           },
           plan: {
             version: 1,
@@ -170,6 +173,7 @@ describe('runCli', () => {
       { id: 'auth', title: 'User login', priority: 'must' },
       { id: 'manage-todos', title: 'Manage todos', priority: 'must' },
     ]);
+    // entities always come from plan.entities (not extraction.entities).
     assert.deepEqual(result.entities, ['Todo']);
   });
 
