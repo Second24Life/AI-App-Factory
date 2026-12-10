@@ -9,6 +9,7 @@ import { STUB_GENERATOR_ID } from '@aaf/generator';
 
 import { intakeFromPrompt } from './intake.js';
 import { PipelineStageError } from './errors.js';
+import { AAF_OUTPUT_MARKER, writeAafOutputMarker } from './out-dir.js';
 import { runPipeline } from './run-pipeline.js';
 import { PIPELINE_STAGES } from './types.js';
 
@@ -244,6 +245,18 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(blocked.validation, undefined);
     assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
 
+    // Overwrite without an aaf marker must also fail fast (do not wipe foreign dirs).
+    const unmarked = await runPipeline(
+      { prompt: 'Occupied out dir', outDir },
+      { overwrite: true, validate: { steps: [], tempRoot } },
+    );
+    assert.equal(unmarked.status, 'failed');
+    assert.equal(unmarked.error?.stage, 'package');
+    assert.match(unmarked.message, /not created by aaf/i);
+    assert.equal(unmarked.plan, undefined);
+    assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
+
+    await writeAafOutputMarker(outDir);
     const overwritten = await runPipeline(
       { prompt: 'Occupied out dir', outDir },
       { overwrite: true, validate: { steps: [], tempRoot } },
@@ -253,11 +266,12 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     await accessGenerated(outDir);
   });
 
-  it('with overwrite, removes stale files so outDir matches the new tree', async () => {
+  it('with overwrite and marker, removes stale files so outDir matches the new tree', async () => {
     const outDir = path.join(tempRoot, 'stale-overwrite');
     await mkdir(path.join(outDir, 'legacy'), { recursive: true });
     await writeFile(path.join(outDir, 'stale.txt'), 'should-be-gone\n', 'utf8');
     await writeFile(path.join(outDir, 'legacy', 'old.txt'), 'legacy\n', 'utf8');
+    await writeAafOutputMarker(outDir);
 
     const result = await runPipeline(
       { prompt: 'Fresh overwrite app', outDir },
@@ -311,4 +325,5 @@ describe('runPipeline', { timeout: 180_000 }, () => {
 async function accessGenerated(outDir: string): Promise<void> {
   await readFile(path.join(outDir, 'package.json'), 'utf8');
   await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
+  await readFile(path.join(outDir, AAF_OUTPUT_MARKER), 'utf8');
 }

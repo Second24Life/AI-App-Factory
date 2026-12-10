@@ -26,10 +26,13 @@ Make `--force` / `overwrite` leave `outDir` containing **exactly** the newly gen
 ## Acceptance criteria
 
 - [x] With `overwrite` / CLI `--force`, stale files already present in `outDir` are removed; result matches the new generated tree
-- [x] Refuse to clear/use dangerous paths: filesystem root, home directory, cwd / repo root, ancestors of cwd; clear error message
+- [x] Ownership marker `.aaf-output.json`; `--force` clears only marked dirs; `.git` without marker refused
+- [x] Refuse dangerous paths via realpath: filesystem/UNC root, home + ancestors, cwd, factory repo root + ancestors, factory `.git`; symlink-into-home refused; `--out` symlink refused
+- [x] Atomic replace (temp → rename out aside → rename temp in → delete old) with rollback on failure
 - [x] Without `--force`, existing non-empty `outDir` → clear error as today (`Output directory is not empty`)
-- [x] outDir existence/overwrite check runs before intake/plan/generate/validate (fail fast); successful-run output unchanged
-- [x] Tests cover: stale removal, refusal cases, fail-fast ordering; Windows-compatible path checks
+- [x] outDir existence/overwrite check runs before intake/plan/generate/validate (fail fast)
+- [x] Tests cover marker/.git/home-ancestor/symlink/rollback/win32; injectable OutDirOptions; shared `isNonEmptyDir`
+- [x] Marker documented in `--help` and CLI/pipeline READMEs
 - [x] Task board updated (T001–T006 + T010 done; T011/T012 rows); this task file added
 - [x] `npm run ci` and `npm run test:e2e` pass
 - [x] Do not touch `packages/generator` or `templates/` (parallel T011)
@@ -41,6 +44,6 @@ Template-based generation (T011); changing CLI flag names; writing outside `pack
 ## Report
 
 - **PR:** https://github.com/Second24Life/AI-App-Factory/pull/14
-- **Summary:** Added safe `outDir` helpers; fail-fast check before expensive stages; `--force` clears stale tree after successful validation.
-- **Blocked by:** none
-- **Notes for orchestrator:** T011 may land in parallel; this PR only touches pipeline + tasks board. `npm run ci` and `npm run test:e2e` green locally.
+- **Summary:** Ownership marker `.aaf-output.json`; `--force` only clears marked dirs; realpath safety (home/repo/.git/symlinks/win32); atomic replace with rollback; fail-fast outDir gate.
+- **Blocked by:** none (will merge `master` after T011/#15 lands — not yet)
+- **Notes for orchestrator:** Review deletion-safety fixes pushed on same branch. `npm ci && npm run ci && npm run test:e2e` green locally.

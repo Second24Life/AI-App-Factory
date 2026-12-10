@@ -3,6 +3,7 @@ import type { GenerateOptions } from '@aaf/generator';
 import type { ValidateOptions, ValidationReport } from '@aaf/validator';
 
 import type { FeatureExtraction, FeatureExtractor } from './features/types.js';
+import type { OutDirOptions } from './out-dir.js';
 
 /** Ordered MVP stages. */
 export const PIPELINE_STAGES = ['intake', 'plan', 'generate', 'validate', 'package'] as const;
@@ -32,11 +33,14 @@ export interface PipelineOptions {
   /** Forwarded to the validator. */
   validate?: ValidateOptions;
   /**
-   * Allow writing into a non-empty `outDir`. Default `false` — fails fast if the
-   * directory already has entries. When `true`, the package stage clears `outDir`
-   * so the result matches the newly generated tree (dangerous paths are refused).
+   * Allow writing into a non-empty `outDir` that was previously created by aaf
+   * (contains `.aaf-output.json`). Default `false` — fails fast if the directory
+   * already has entries. When `true`, package atomically replaces the directory
+   * so only the new tree remains. Dangerous / unmarked paths are refused.
    */
   overwrite?: boolean;
+  /** Safety / IO overrides for the outDir gate and atomic package write (tests). */
+  outDir?: OutDirOptions;
   signal?: AbortSignal;
 }
 

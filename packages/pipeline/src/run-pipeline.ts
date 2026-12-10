@@ -1,11 +1,11 @@
 import { planApp, PlanInvariantError, SpecValidationError, type AppPlan } from '@aaf/core';
 import { generate, STUB_GENERATOR_ID, type GeneratedTree } from '@aaf/generator';
-import { validate, writeTree, type ValidationReport } from '@aaf/validator';
+import { validate, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
 import { createFeatureExtractor, type FeatureExtraction } from './features/index.js';
 import { intakeFromPrompt } from './intake.js';
-import { assertOutDirReady, prepareOutDir } from './out-dir.js';
+import { assertOutDirReady, writePackagedTree } from './out-dir.js';
 import {
   PIPELINE_STAGES,
   type PipelineOptions,
@@ -38,7 +38,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
 
     // Fail fast on outDir conflicts / unsafe destinations before expensive stages.
     currentStage = 'package';
-    await assertOutDirReady(request.outDir, options.overwrite === true);
+    await assertOutDirReady(request.outDir, options.overwrite === true, options.outDir);
 
     currentStage = 'intake';
     const intake = await intakeFromPrompt(prompt, {
@@ -98,8 +98,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
 
     currentStage = 'package';
     try {
-      await prepareOutDir(request.outDir, options.overwrite === true);
-      await writeTree(tree, request.outDir);
+      await writePackagedTree(tree, request.outDir, options.overwrite === true, options.outDir);
     } catch (error) {
       throw wrapStageError('package', error);
     }

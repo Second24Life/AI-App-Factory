@@ -16,7 +16,7 @@ aaf --prompt-file <path> [options]
   -p, --prompt <text>        App description (alternative to the positional argument)
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory (default: ./out, resolved against the current dir)
-      --force                Overwrite a non-empty output directory (default: refuse)
+      --force                Replace a previous aaf output directory (see below)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show help
   -v, --version              Show version
@@ -24,6 +24,20 @@ aaf --prompt-file <path> [options]
 
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
 Without `--force`, packaging fails if `--out` already contains files.
+
+### `--force` / output ownership
+
+Every successful package write leaves an ownership marker `.aaf-output.json` in `--out`
+(`{ "generator": "aaf", "version": "...", "createdAt": "..." }`).
+
+- `--force` atomically replaces `--out` **only** when that marker is present (so a prior aaf
+  run owned the directory). Unrelated directories are refused:
+  `Refusing to clear a directory not created by aaf; remove it manually or choose another --out`.
+- A directory that contains `.git` but no marker is always refused (protects sibling repos).
+- `--out` must not be a symbolic link; paths that resolve into the home directory via a
+  symlink from outside home are refused. Filesystem root, home, cwd / repo root and their
+  ancestors, and paths inside the factory `.git` are refused.
+- Replace is atomic (sibling temp dir → rename dance) so a mid-write failure keeps the old tree.
 
 ### Exit codes
 
