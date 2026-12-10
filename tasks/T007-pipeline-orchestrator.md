@@ -4,7 +4,7 @@
 id: T007
 title: Pipeline orchestrator wiring
 agent: cursor
-status: review
+status: done
 assignee: cursor
 dependencies: [T001, T002, T003, T004]
 owns:
@@ -33,7 +33,7 @@ Merge (or land draft packages for) T001–T004 so imports resolve.
 
 ## Report
 
-- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/9
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/9 (squash-merged as `87a2394344903792772ec2b943e20263b8e78a5a`)
 - **Summary:** Added `@aaf/pipeline` orchestrating intake → plan → generate → validate → package offline (heuristic planner, stub generator). Moved pipeline types out of CLI; CLI calls real `runPipeline` and exits `3` on stub stages. Restricted validator child env to an allowlist (case-insensitive). Package refuses non-empty `outDir` unless `overwrite` / CLI `--force`. JSON summaries include compact `validation` steps. Catch-all errors use the current stage; failed validation returns `plan`.
 - **Blocked by:** none
-- **Notes for orchestrator:** Owner-approved CLI wiring + validator env allowlist included. Prototype stays on fake/stub LLM only (no provider). **Follow-up:** intake currently maps the whole prompt to `description`/`name` and does **not** extract features from free text — leave feature extraction for a later task. Also: real generator + optional LLM behind a flag. Stack T008 on this branch.
+- **Notes for orchestrator:** Merged to master. Prototype stays on fake/stub LLM only. **Follow-up:** intake does **not** extract features from free text; real generator + optional LLM behind a flag.
