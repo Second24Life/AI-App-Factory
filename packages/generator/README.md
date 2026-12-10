@@ -74,6 +74,10 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
   `title`; also ensured if missing). Content may be `title` / `body` / `text`.
 - `node-api` `server.test.ts` builds create/patch JSON from each entity’s required writable
   fields (type-appropriate samples) — not a hardcoded `{ title: 'Hello' }`.
+- `node-api` CORS: `OPTIONS` → 204; `Access-Control-Allow-Origin` from `CORS_ORIGIN`
+  (default `*`) on all responses including errors. Register conflict → **409**.
+- `vite-react` Login ignores only register **409** / "already registered"; other register
+  errors surface to the user. Dev proxy for `/api` in `vite.config.ts` when API is on.
 - Modules with `kind: 'feature'` (e.g. `search`, `file-upload`) become **TODO** entries in
   README + `plan-manifest.json` `codegen.featureTodos` — never fake entities.
 - Identifiers: Cyrillic transliteration / safe fallbacks; display labels kept and escaped

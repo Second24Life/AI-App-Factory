@@ -350,6 +350,70 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       expectEntities: ['Post', 'Comment'],
       expectFeatureIds: ['manage-posts', 'manage-comments'],
     },
+    // Comma ends RU negation when the next item is nominative (not genitive)
+    {
+      prompt: 'без авторизации, посты и комментарии',
+      expectEntities: ['Post', 'Comment'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'без авторизации, комментарии',
+      expectEntities: ['Comment'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'без авторизации, заметки',
+      expectEntities: ['Note'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-notes'],
+    },
+    {
+      prompt: 'Сайт: без лайков, посты, комментарии',
+      expectEntities: ['Post', 'Comment'],
+      expectUi: true,
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'без поиска, посты и комментарии',
+      expectEntities: ['Post', 'Comment'],
+      forbidFeatureIds: ['search'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'no search, posts and comments',
+      expectEntities: ['Post', 'Comment'],
+      forbidFeatureIds: ['search'],
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'без постов, комментарии и заметки',
+      expectEntities: ['Comment', 'Note'],
+      forbidFeatureIds: ['manage-posts'],
+      expectFeatureIds: ['manage-comments', 'manage-notes'],
+    },
+    // Pre-negation «нет X»
+    {
+      prompt: 'нет комментариев',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'нет поиска',
+      expectEntities: [],
+      forbidFeatureIds: ['search'],
+    },
+    {
+      prompt: 'нет проблем с комментариями',
+      expectEntities: ['Comment'],
+      expectFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'где нет лайков, но есть комментарии',
+      expectEntities: ['Comment'],
+      expectFeatureIds: ['manage-comments'],
+    },
   ];
 
   for (const row of cases) {

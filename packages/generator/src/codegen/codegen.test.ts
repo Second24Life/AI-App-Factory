@@ -200,6 +200,13 @@ describe('node-api codegen', () => {
     assert.match(tree.files['README.md'] ?? '', /GET \/api\/todos/);
     assert.match(tree.files['src/server.test.ts'] ?? '', /without token returns 401/);
     assert.match(tree.files['src/server.test.ts'] ?? '', /with register\/login token/);
+    assert.match(tree.files['src/http.ts'] ?? '', /CORS_ORIGIN/);
+    assert.match(tree.files['src/http.ts'] ?? '', /handleCorsPreflight/);
+    assert.match(tree.files['src/server.ts'] ?? '', /handleCorsPreflight/);
+    assert.match(tree.files['src/auth/routes.ts'] ?? '', /409/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /OPTIONS preflight returns 204/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /access-control-allow-origin/);
+    assert.match(tree.files['README.md'] ?? '', /CORS_ORIGIN/);
   });
 
   it('renames constructor field so UpdateInput assign typechecks', async () => {
@@ -314,9 +321,15 @@ describe('vite-react codegen', () => {
     assert.match(login, /VITE_API_BASE/);
     assert.match(login, /api\.register/);
     assert.match(login, /api\.login/);
+    assert.match(login, /isAlreadyRegisteredError/);
     assert.match(login, /saveSession\(session\)/);
     assert.match(login, /stubLogin/);
     assert.match(tree.files['src/auth/session.ts'] ?? '', /export function stubLogin/);
+    const client = tree.files['src/api/client.ts'] ?? '';
+    assert.match(client, /class ApiError/);
+    assert.match(client, /status === 409/);
+    assert.match(tree.files['vite.config.ts'] ?? '', /proxy/);
+    assert.match(tree.files['README.md'] ?? '', /CORS_ORIGIN/);
   });
 
   it('LoginPage stays on stubLogin when api surface is off', async () => {

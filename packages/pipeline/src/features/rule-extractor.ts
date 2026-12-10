@@ -1,6 +1,14 @@
 import type { FeatureInput, StackConstraints } from '@aaf/core';
 
-import { ENTITY_RULES, FEATURE_RULES, type TemplateId } from './catalog.js';
+import {
+  ENTITY_RULES,
+  FEATURE_RULES,
+  patternRe,
+  patternRuCase,
+  type CatalogPattern,
+  type RuMorphCase,
+  type TemplateId,
+} from './catalog.js';
 import type { FeatureExtraction, FeatureExtractor } from './types.js';
 
 /**
@@ -113,14 +121,21 @@ function extractFromText(text: string, source: FeatureExtraction['source']): Fea
 /**
  * True when some pattern matches and the match is not negated (pre- or post-negation
  * within the same clause). Shared by all entity / capability rules.
+ *
+ * Coordinated lists:
+ * - RU «без»/«нет»: after a comma (or «и»), only **genitive** catalog forms stay
+ *   negated; **nominative** ends the scope.
+ * - EN no/without: continue across and/or/nor; a **comma** ends the scope.
  */
-export function matchesUnnegated(text: string, patterns: readonly RegExp[]): boolean {
+export function matchesUnnegated(text: string, patterns: readonly CatalogPattern[]): boolean {
   for (const pattern of patterns) {
-    const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
-    const global = new RegExp(pattern.source, flags);
+    const re = patternRe(pattern);
+    const ruCase = patternRuCase(pattern);
+    const flags = re.flags.includes('g') ? re.flags : `${re.flags}g`;
+    const global = new RegExp(re.source, flags);
     for (const match of text.matchAll(global)) {
       const index = match.index ?? 0;
-      if (!isNegatedAt(text, index, match[0].length)) return true;
+      if (!isNegatedAt(text, index, match[0].length, ruCase)) return true;
     }
   }
   return false;
@@ -151,13 +166,13 @@ const NEGATION_BRIDGES = new Set([
   'никаких',
 ]);
 
-/** Coordinating conjunctions that continue a negated list after «без» / no / without. */
-const LIST_CONJUNCTIONS = new Set(['и', 'and', 'or', 'или', 'либо']);
+/** Coordinating conjunctions that continue a negated list. */
+const LIST_CONJUNCTIONS = new Set(['и', 'and', 'or', 'nor', 'или', 'либо']);
 
 /**
  * Tokens that end a pre-negation span (purpose / contrast / infinitive), so
  * «без авторизации для учёта задач» and «без авторизации, только заметки»
- * still yield Task / Note. Commas alone do **not** end the span (coordinated lists).
+ * still yield Task / Note.
  */
 const SCOPE_STOPPERS = new Set(['для', 'to', 'только', 'лишь', 'only', 'just']);
 
@@ -175,40 +190,69 @@ const SUBORDINATORS = new Set([
   'when',
 ]);
 
-/**
- * Look behind / ahead of the match for negation in the same clause:
- * - pre: «без …», without / no / not, including coordinated lists and «без возможности»
- * - special: "no need for X"
- * - post: «X нет», «X не нужны», "no need" handled pre-side
- */
-function isNegatedAt(text: string, matchIndex: number, matchLength: number): boolean {
+function isNegatedAt(
+  text: string,
+  matchIndex: number,
+  matchLength: number,
+  ruCase: RuMorphCase,
+): boolean {
   if (isPostNegated(text, matchIndex, matchLength)) return true;
-  return isPreNegated(text, matchIndex);
+  return isPreNegated(text, matchIndex, ruCase);
 }
 
-function isPreNegated(text: string, matchIndex: number): boolean {
+function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): boolean {
   const before = text.slice(0, matchIndex);
   const clause = before.slice(clauseStartIndex(before));
-  const words = clause.match(/[\p{L}\p{N}]+/gu) ?? [];
-  if (words.length === 0) return false;
+  const wordMatches = [...clause.matchAll(/[\p{L}\p{N}]+/gu)];
+  if (wordMatches.length === 0) return false;
 
-  for (let i = words.length - 1; i >= 0; i--) {
-    const cue = words[i]!.toLowerCase();
-    if (!/^(?:без|without|no|not)$/iu.test(cue)) continue;
+  for (let i = wordMatches.length - 1; i >= 0; i--) {
+    const wordMatch = wordMatches[i]!;
+    const cue = wordMatch[0]!.toLowerCase();
+    if (!/^(?:без|нет|without|no|not)$/iu.test(cue)) continue;
 
-    let between = words.slice(i + 1).map((word) => word.toLowerCase());
+    const cueEnd = (wordMatch.index ?? 0) + wordMatch[0]!.length;
+    const betweenText = clause.slice(cueEnd);
+    let betweenWords = (betweenText.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) =>
+      word.toLowerCase(),
+    );
 
     // «без возможности X»
-    if (cue === 'без' && between[0] !== undefined && /^возможност/iu.test(between[0])) {
-      between = between.slice(1);
+    if (cue === 'без' && betweenWords[0] !== undefined && /^возможност/iu.test(betweenWords[0])) {
+      betweenWords = betweenWords.slice(1);
     }
 
     // "no need for X"
-    if (cue === 'no' && between[0] === 'need' && between[1] === 'for') {
-      between = between.slice(2);
+    if (cue === 'no' && betweenWords[0] === 'need' && betweenWords[1] === 'for') {
+      betweenWords = betweenWords.slice(2);
     }
 
-    if (isNegationGap(between)) return true;
+    const isRu = cue === 'без' || cue === 'нет';
+    const isEn = cue === 'without' || cue === 'no' || cue === 'not';
+
+    if (isEn) {
+      // Comma starts a new EN list — negation does not cross it.
+      if (/,/.test(betweenText)) continue;
+      if (isNegationGap(betweenWords)) return true;
+      continue;
+    }
+
+    if (isRu) {
+      if (!isNegationGap(betweenWords)) continue;
+
+      // No comma: first «без/нет» object (+ «и»-joined genitives).
+      if (!/,/.test(betweenText)) {
+        // «без X и Y_nominative» — nominative after «и» leaves the span.
+        if (betweenWords.some((word) => LIST_CONJUNCTIONS.has(word)) && ruCase === 'nominative') {
+          continue;
+        }
+        return true;
+      }
+
+      // After a comma: only genitive catalog forms stay negated.
+      if (ruCase === 'genitive') return true;
+      continue;
+    }
   }
   return false;
 }
@@ -216,7 +260,6 @@ function isPreNegated(text: string, matchIndex: number): boolean {
 /**
  * Tokens between a negation cue and the match may be bridges, list conjunctions,
  * and other list-item / multi-word-head words — but not purpose stoppers or subordinators.
- * Empty gap (cue immediately before match) is always ok.
  */
 function isNegationGap(between: string[]): boolean {
   if (between.length === 0) return true;
@@ -262,7 +305,8 @@ function isPostNegated(text: string, matchIndex: number, matchLength: number): b
 /** Index after the last clause boundary in `before` (punctuation or stop word). */
 function clauseStartIndex(before: string): number {
   let start = 0;
-  // `. ` style ends, contrast «но»/but, and positive «с»/with reopen scope.
+  // Soft commas are handled inside isPreNegated (RU case / EN list rules).
+  // Hard stops: sentence end, contrast «но»/but, positive «с»/with.
   const boundary = /[.!?;]|[^\p{L}\p{N}](?:но|but|с|со|with)(?=[^\p{L}\p{N}]|$)/giu;
   for (const match of before.matchAll(boundary)) {
     start = (match.index ?? 0) + match[0].length;

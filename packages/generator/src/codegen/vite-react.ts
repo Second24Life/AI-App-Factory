@@ -30,6 +30,9 @@ export function applyViteReactCodegen(
 
   if (contract.hasApi) {
     files['src/api/client.ts'] = renderApiClient(contract);
+    if (files['vite.config.ts'] !== undefined) {
+      files['vite.config.ts'] = renderViteConfig();
+    }
   }
 
   files['src/App.tsx'] = renderApp(contract, app);
@@ -546,8 +549,9 @@ function renderLoginPage(hasApi: boolean): string {
         `      try {`,
         `        try {`,
         `          await api.register(email, password);`,
-        `        } catch {`,
-        `          // Already registered — continue with login.`,
+        `        } catch (err) {`,
+        `          if (!api.isAlreadyRegisteredError(err)) throw err;`,
+        `          // 409 / already registered — continue with login.`,
         `        }`,
         `        const { token } = await api.login(email, password);`,
         `        const session = { token, email: email.trim().toLowerCase() };`,
@@ -692,6 +696,25 @@ function renderApiClient(contract: CodegenContract): string {
     `  token?: string | null;`,
     `};`,
     '',
+    `export class ApiError extends Error {`,
+    `  readonly status: number;`,
+    `  constructor(status: number, message: string) {`,
+    `    super(message);`,
+    `    this.name = 'ApiError';`,
+    `    this.status = status;`,
+    `  }`,
+    `}`,
+    '',
+    `/** True for register conflicts (HTTP 409 or "already registered" body). */`,
+    `export function isAlreadyRegisteredError(err: unknown): boolean {`,
+    `  if (err instanceof ApiError) {`,
+    `    if (err.status === 409) return true;`,
+    `    return /already registered/i.test(err.message);`,
+    `  }`,
+    `  if (err instanceof Error) return /already registered/i.test(err.message);`,
+    `  return false;`,
+    `}`,
+    '',
     `let clientOptions: ApiClientOptions = {};`,
     '',
     `export function configureApiClient(options: ApiClientOptions): void {`,
@@ -709,7 +732,7 @@ function renderApiClient(contract: CodegenContract): string {
     `  });`,
     `  if (!res.ok) {`,
     `    const text = await res.text();`,
-    `    throw new Error(text || \`HTTP \${res.status}\`);`,
+    `    throw new ApiError(res.status, text || \`HTTP \${res.status}\`);`,
     `  }`,
     `  if (res.status === 204) return undefined as T;`,
     `  return (await res.json()) as T;`,
@@ -717,6 +740,27 @@ function renderApiClient(contract: CodegenContract): string {
     '',
     ...authMethods,
     ...methods,
+  ].join('\n');
+}
+
+function renderViteConfig(): string {
+  return [
+    `import react from '@vitejs/plugin-react';`,
+    `import { defineConfig } from 'vite';`,
+    '',
+    `/** Dev proxy target for same-origin /api (edit if the API is not on :3000). */`,
+    `const API_PROXY_TARGET = 'http://localhost:3000';`,
+    '',
+    `export default defineConfig({`,
+    `  plugins: [react()],`,
+    `  server: {`,
+    `    proxy: {`,
+    `      '/api': { target: API_PROXY_TARGET, changeOrigin: true },`,
+    `      '/health': { target: API_PROXY_TARGET, changeOrigin: true },`,
+    `    },`,
+    `  },`,
+    `});`,
+    '',
   ].join('\n');
 }
 
@@ -861,6 +905,13 @@ export function enhanceViteReactReadme(readme: string, contract: CodegenContract
     lines.push(
       'Pages talk to `src/data/*`, which uses the local mock store by default.',
       'Set `VITE_API_BASE` (e.g. `http://localhost:3000`) to route the same pages through `src/api/client.ts`.',
+      '',
+      'Cross-origin calls rely on CORS from the generated `node-api` (`CORS_ORIGIN`, default `*`).',
+      '`vite.config.ts` also proxies `/api` and `/health` to `http://localhost:3000` (edit `API_PROXY_TARGET`)',
+      'for same-origin Vite-dev setups if you fetch relative `/api` paths.',
+      '',
+      'Login with `VITE_API_BASE` set calls `register` then `login`. Only HTTP **409** /',
+      '"already registered" from register is ignored; other register errors (e.g. short password) are shown.',
       '',
     );
   } else {

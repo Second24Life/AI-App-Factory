@@ -83,13 +83,17 @@ Prototype policy: **no real LLM provider and no network model calls** until a la
 Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries).
 Negation (`matchesUnnegated`) is shared by all entity/capability rules:
 
-- Pre: «без» / `no` / `without` / `not`, including coordinated lists
+- Pre: «без» / «нет» / `no` / `without` / `not`, including coordinated lists
   («без лайков и комментариев», `no likes or comments`, `without search and file uploads`)
-- «без возможности X», "no need for X"
+- «без возможности X», "no need for X"; pre «нет комментариев» / «нет поиска»
 - Post: «комментариев нет», «комментарии не нужны»
-- Scope ends at `.` / `!` / `?` / `;`, or contrast / positive «но» / `but` / «с» / `with`
-  (commas alone do **not** end the list — so «без лайков, комментариев и поиска» works;
-  «без лайков, но с комментариями» reopens comments)
+- Hard scope ends: `.` / `!` / `?` / `;`, or «но» / `but` / «с» / `with`
+- Soft commas:
+  - **RU:** after «без»/«нет», a comma continues the span only for **genitive** catalog
+    forms (`ruCase: 'genitive'`); a **nominative** item ends it
+    («без авторизации, посты» → posts present; «без лайков, комментариев» → still negated)
+  - **EN:** after `no`/`without`, continue across `and`/`or`/`nor`; a comma ends the span
+    (`no search, posts and comments` → search off, posts/comments on)
 
 Capability rules set flags or emit non-entity features; entity nouns become CRUD features
 the planner turns into entities.

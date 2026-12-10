@@ -14,6 +14,10 @@
  * fake entities like `RestApi` / `FrontendUi`).
  *
  * Unknown prompts match nothing → core-only fallback (empty features).
+ *
+ * **RU case hints** (`ruCase` on patterns) drive coordinated-list negation after
+ * «без» / «нет»: after a comma, only **genitive** forms stay in the negated
+ * span; **nominative** ends the scope (see `matchesUnnegated`).
  */
 
 /** Starter templates under `templates/` that intake may choose. */
@@ -26,6 +30,23 @@ export type TemplateId = (typeof TEMPLATE_IDS)[number];
  */
 export function uWord(stem: string): RegExp {
   return new RegExp(`(?<![\\p{L}\\p{N}])(?:${stem})(?![\\p{L}\\p{N}])`, 'iu');
+}
+
+/** RU morphological case of a catalog match (for «без»/«нет» list continuation). */
+export type RuMorphCase = 'genitive' | 'nominative' | 'any';
+
+/**
+ * A catalog matcher. Plain `RegExp` ≡ `{ re, ruCase: 'any' }` (EN / stems).
+ * Split RU nominative vs genitive forms when coordinated-list negation matters.
+ */
+export type CatalogPattern = RegExp | { re: RegExp; ruCase: RuMorphCase };
+
+export function patternRe(pattern: CatalogPattern): RegExp {
+  return pattern instanceof RegExp ? pattern : pattern.re;
+}
+
+export function patternRuCase(pattern: CatalogPattern): RuMorphCase {
+  return pattern instanceof RegExp ? 'any' : pattern.ruCase;
 }
 
 /** How a matched capability rule affects the intake result. */
@@ -53,8 +74,8 @@ export interface FeatureRule {
   specId?: string;
   description?: string;
   effect: CapabilityEffect;
-  /** RU + EN keyword / phrase matchers. */
-  patterns: readonly RegExp[];
+  /** RU + EN keyword / phrase matchers (optional `ruCase` for list negation). */
+  patterns: readonly CatalogPattern[];
 }
 
 /**
@@ -66,7 +87,7 @@ export interface EntityRule {
   name: string;
   featureId: string;
   featureTitle: string;
-  patterns: readonly RegExp[];
+  patterns: readonly CatalogPattern[];
 }
 
 /**
@@ -162,9 +183,9 @@ export const FEATURE_RULES: readonly FeatureRule[] = [
       /\buploads?\b/i,
       /\bmultipart\b/i,
       // `\w` is ASCII-only — use `\S*` so Cyrillic inflections match (загрузкой файлов).
-      /загрузк\S*\s+файл/i,
-      /загруз\S*\s+файл/i,
-      /файл\S*\s+загруз/i,
+      { re: /загрузк\S*\s+файл/i, ruCase: 'genitive' },
+      { re: /загруз\S*\s+файл/i, ruCase: 'any' },
+      { re: /файл\S*\s+загруз/i, ruCase: 'any' },
     ],
   },
   {
@@ -176,7 +197,11 @@ export const FEATURE_RULES: readonly FeatureRule[] = [
       /\bsearch(?:ing|able)?\b/i,
       /\bfilter(?:ing|s)?\b/i,
       /\bfull[\s-]?text\b/i,
-      /поиск/i,
+      // Split RU cases so «без …, поиска» stays negated but «…, поиск» does not.
+      { re: uWord('поиска'), ruCase: 'genitive' },
+      { re: uWord('поисков'), ruCase: 'genitive' },
+      { re: uWord('поиск'), ruCase: 'nominative' },
+      { re: uWord('поиск(?:ом|у|е)'), ruCase: 'any' },
       /искать/i,
       /фильтр/i,
     ],
@@ -228,7 +253,12 @@ export const ENTITY_RULES: readonly EntityRule[] = [
     name: 'Note',
     featureId: 'manage-notes',
     featureTitle: 'Manage notes',
-    patterns: [/\bnotes?\b/i, /(?<![\p{L}\p{N}])замет(?:к|ок)/iu],
+    patterns: [
+      /\bnotes?\b/i,
+      { re: /(?<![\p{L}\p{N}])заметок(?![\p{L}\p{N}])/iu, ruCase: 'genitive' },
+      { re: /(?<![\p{L}\p{N}])заметк(?:а|и)(?![\p{L}\p{N}])/iu, ruCase: 'nominative' },
+      { re: /(?<![\p{L}\p{N}])заметк(?:у|ой|е|ам|ами|ах)(?![\p{L}\p{N}])/iu, ruCase: 'any' },
+    ],
   },
   {
     name: 'Post',
@@ -240,8 +270,12 @@ export const ENTITY_RULES: readonly EntityRule[] = [
       /\bposts?\b/i,
       /\bblogs?\b/i,
       uWord('блог(?:а|у|е|ом|и|ов)?'),
-      uWord('пост(?:ы|ов|ам|ами|ах|у|е|ом)?'),
-      uWord('стать(?:я|и|ю|ей|ям|ями|ях)'),
+      { re: uWord('пост(?:ов|а)'), ruCase: 'genitive' },
+      { re: uWord('пост(?:ы)?'), ruCase: 'nominative' },
+      { re: uWord('пост(?:ам|ами|ах|у|е|ом)'), ruCase: 'any' },
+      { re: uWord('стать(?:ей|ям|ями|ях)'), ruCase: 'any' },
+      { re: uWord('стать(?:я|и)'), ruCase: 'nominative' },
+      { re: uWord('статью'), ruCase: 'any' },
     ],
   },
   {
@@ -255,10 +289,15 @@ export const ENTITY_RULES: readonly EntityRule[] = [
       // EN verb forms — do not use \bcomment\w* (would match "commentary").
       /\bcommenting\b/i,
       /\bcommented\b/i,
-      // комментарий / … / комментариев; slang комменты / комментов / коммента / комменту …
-      uWord(
-        'коммент(?:арий|ария|арию|арием|арии|ариев|ариям|ариями|ариях|ы|ов|ам|ами|ах|а|у|ом|е)?',
-      ),
+      // Nominative: комментарий / комментарии / комменты
+      { re: uWord('коммент(?:арий|арии|ы)'), ruCase: 'nominative' },
+      // Genitive: комментария / комментариев / комментов
+      { re: uWord('коммент(?:ария|ариев|ов)'), ruCase: 'genitive' },
+      // Other cases + slang singular (коммента / комменту / …)
+      {
+        re: uWord('коммент(?:арию|арием|ариям|ариями|ариях|ам|ами|ах|а|у|ом|е)'),
+        ruCase: 'any',
+      },
     ],
   },
   {
