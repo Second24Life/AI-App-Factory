@@ -12,5 +12,22 @@ export {
   tryResolveDefaultTemplateRoot,
   isTemplatesRoot,
 } from './templates/resolve-root.js';
+export {
+  applyEntityCodegen,
+  buildCodegenContract,
+  escapeTsString,
+  toCamelIdentifier,
+  toPascalIdentifier,
+  toSafeIdentifier,
+  toSafeKebab,
+  transliterate,
+} from './codegen/index.js';
 export type { KnownTemplateId } from './templates/ids.js';
 export type { GeneratedTree, GeneratedTreeMeta, GenerateOptions } from './types.js';
+export type {
+  CodegenContract,
+  CodegenEntity,
+  CodegenFeatureTodo,
+  CodegenField,
+  CodegenFieldType,
+} from './codegen/index.js';

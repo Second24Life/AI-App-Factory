@@ -49,6 +49,15 @@ Substitution rules for the generator:
 Source files keep placeholders inside string literals, so an unsubstituted template still
 typechecks; only `npm install` requires `{{appName}}` to be replaced with a valid package name.
 
+## Entity codegen overlay (factory)
+
+`@aaf/generator` copies a template, substitutes placeholders, then **adds** plan-driven
+files (models, repos/routes or React pages, optional auth/API client). The committed
+starters stay minimal; entity code is not checked into `templates/` itself.
+
+Capability features without an entity (`search`, `file-upload`, …) are listed as TODOs in
+the generated README / `plan-manifest.json` instead of inventing domain nouns.
+
 ## Verifying a template in isolation
 
 Copy a template outside the repo, substitute placeholders, then:

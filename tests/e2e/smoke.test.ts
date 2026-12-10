@@ -162,6 +162,63 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.deepEqual(result.stubStages, []);
     assert.ok(result.validation?.ok);
   });
+
+  it('codegen: blog site with auth from os.tmpdir (vite-react)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-ru');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'Сайт блога: посты, комментарии, с авторизацией', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'posts.ts'));
+    await access(path.join(outDir, 'src', 'pages', 'PostListPage.tsx'));
+    await access(path.join(outDir, 'src', 'pages', 'LoginPage.tsx'));
+    await access(path.join(outDir, 'src', 'api', 'client.ts'));
+  });
+
+  it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'todo-api');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'A todo list API with users', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'todos.ts'));
+    await access(path.join(outDir, 'src', 'repos', 'todos-repo.ts'));
+    await access(path.join(outDir, 'src', 'routes', 'todos.ts'));
+  });
 });
 
 async function listTree(root: string, prefix = ''): Promise<string[]> {

@@ -25,21 +25,24 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 
 | ID | Title | Agent | Depends | Status |
 |----|-------|-------|---------|--------|
-| [T001](./T001-spec-schema.md) | Spec schema & intake types | Claude | — | ready |
-| [T002](./T002-planner-skeleton.md) | Planner module skeleton | Claude | T001 | ready\* |
-| [T003](./T003-generator-interface.md) | Generator package interface | Claude | T001 | ready\* |
-| [T004](./T004-validator-runner.md) | Validator build runner | Claude | T001 | ready\* |
-| [T005](./T005-cli-scaffold.md) | CLI scaffold (`aaf`) | Cursor | — | ready |
-| [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | ready |
+| [T001](./T001-spec-schema.md) | Spec schema & intake types | Claude | — | done |
+| [T002](./T002-planner-skeleton.md) | Planner module skeleton | Claude | T001 | done |
+| [T003](./T003-generator-interface.md) | Generator package interface | Claude | T001 | done |
+| [T004](./T004-validator-runner.md) | Validator build runner | Claude | T001 | done |
+| [T005](./T005-cli-scaffold.md) | CLI scaffold (`aaf`) | Cursor | — | done |
+| [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | done |
 | [T007](./T007-pipeline-orchestrator.md) | Pipeline orchestrator wiring | Cursor | T001–T004 stubs | done |
 | [T008](./T008-e2e-smoke-harness.md) | E2E smoke harness | Cursor | T005, T007 | done |
 | [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | done |
-| [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | review |
+| [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | done |
+| [T011](./T011-template-generation.md) | Template-backed generation | Cursor | T003, T006, T007 | done |
+| T012 | CLI output cleanup (`--force` / outDir) | Cursor | T011 | review (PR #14) |
+| [T013](./T013-entity-feature-codegen.md) | Entity / feature codegen into templates | Cursor | T011 | review |
 
-\*T002–T004 can start in parallel once T001’s exported types land (or against agreed stub interfaces in the same PR series). Prefer merging T001 first.
+\*Historical rows T001–T011 reflect merged work on `master`. T012 may still be open in parallel — avoid large edits to `packages/pipeline/src/run-pipeline.ts` / `out-dir.ts`.
 
 ## Parallelism notes
 
-- **Claude** owns core/generator/validator packages — can run T002, T003, T004 in three worktrees after T001.  
-- **Cursor** owns CLI + templates immediately (T005 ∥ T006), then pipeline/e2e after stubs exist.  
+- **Claude** owns core/generator/validator packages for early foundation tasks.  
+- **Cursor** owns CLI + templates + pipeline/e2e + template/entity codegen (T011–T013).  
 - Do not touch another task’s `owns:` paths.

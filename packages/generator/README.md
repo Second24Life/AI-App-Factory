@@ -4,7 +4,8 @@
 The generator never writes to disk — the pipeline / output stage decides where files go.
 
 By default `generate` loads a starter template (`node-api` or `vite-react`) from the repo
-`templates/` directory, substitutes placeholders, and attaches `plan-manifest.json`.
+`templates/` directory, substitutes placeholders, runs **deterministic entity/feature
+codegen** (no network LLM), and attaches `plan-manifest.json`.
 A deterministic **stub** tree remains available as an explicit fallback.
 
 ## Exports
@@ -13,13 +14,16 @@ A deterministic **stub** tree remains available as an explicit fallback.
 |--------|------|---------|
 | `generate(plan, options?): Promise<GeneratedTree>` | function | Stage entry point. Loads a template when possible; otherwise stubs. |
 | `generateStubTree(plan, options?)` | function | Synchronous stub generator (placeholder tree). |
+| `buildCodegenContract(plan)` | function | Typed per-entity codegen contract from an `AppPlan`. |
+| `applyEntityCodegen(plan, templateId, files)` | function | Overlay CRUD/auth sources onto a template file map. |
 | `isSafeTreePath(path)` | function | `true` for relative POSIX paths without `.`/`..`/empty segments. |
 | `resolveDefaultTemplateRoot()` | function | Locate the monorepo `templates/` folder (package-relative + cwd walk). |
+| `toSafeIdentifier` / `transliterate` / `escapeTsString` | helpers | Safe identifiers (Cyrillic → Latin) and JSON string escaping. |
 | `STUB_GENERATOR_ID` | constant | `'stub'` — value of `meta.generator` for stub output. |
 | `TEMPLATE_GENERATOR_ID` | constant | `'template'` — value of `meta.generator` for template output. |
 | `KNOWN_TEMPLATE_IDS` / `DEFAULT_TEMPLATE_ID` | constants | `node-api`, `vite-react`; default `node-api`. |
 | `GenerateOptions` | type | `{ templateRoot?, templateId?, forceStub? }`. |
-| `GeneratedTree`, `GeneratedTreeMeta` | types | `{ files, meta: { generator, slug, templateId? } }`. |
+| `GeneratedTree`, `GeneratedTreeMeta`, `CodegenContract` | types | Output / codegen shapes. |
 
 ## Input contract
 
@@ -56,9 +60,21 @@ Values are sanitized so the same text is safe inside JSON, HTML, and JS/TS strin
 literals. After substitution no `{{…}}` tokens remain. `template.json` is not copied.
 Symlinks under a template directory are skipped (files and directories).
 
-The generated `README.md` lists planned modules (features) and entities. Full
-route/entity codegen is out of scope (T013). `plan-manifest.json` always records
-modules, entities, routes, and `templateId`.
+## Entity / feature codegen (T013)
+
+After placeholder substitution, `generate` builds a `CodegenContract` and overlays real
+source files. No LLM is called; a future real LLM can sit behind a flag later.
+
+| Template | Per CRUD entity | Auth (`kind: 'auth'`) | Other |
+|----------|-----------------|------------------------|-------|
+| `node-api` | `src/models/`, `src/repos/`, `src/routes/` + REST list/get/create/update/delete with validation | register/login + Bearer middleware on write routes | Rewrites `src/server.ts` |
+| `vite-react` | model, mock store, list + create/edit pages, nav in `App.tsx` | Login page + localStorage session stub | Typed `src/api/client.ts` when `plan.api` / HTTP stack is on |
+
+- Empty entity `fields` → defaults `id`, `title`, `createdAt` (also ensured if missing).
+- Modules with `kind: 'feature'` (e.g. `search`, `file-upload`) become **TODO** entries in
+  README + `plan-manifest.json` `codegen.featureTodos` — never fake entities.
+- Identifiers: Cyrillic transliteration / safe fallbacks; display labels kept and escaped
+  via `JSON.stringify` when embedded in generated source.
 
 ## Stub output
 
