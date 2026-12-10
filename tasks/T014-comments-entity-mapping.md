@@ -53,7 +53,7 @@ real LLM extractor.
 
 ## Report
 
-- **PR:** (filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/17
 - **Summary:** Added `Comment` / `manage-comments` to intake `ENTITY_RULES` with RU/EN forms, negation, and tests; documented standalone (no `postId`) choice.
 - **Blocked by:** none
-- **Notes for orchestrator:** Do not merge until CI green. Another PR owns the `tasks/README.md` T014 row.
+- **Notes for orchestrator:** Do not merge until CI green. Another PR owns the `tasks/README.md` T014 row. Local `npm ci && npm run ci && npm run test:e2e` passed.
