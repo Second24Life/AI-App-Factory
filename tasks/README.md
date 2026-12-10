@@ -25,21 +25,24 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 
 | ID | Title | Agent | Depends | Status |
 |----|-------|-------|---------|--------|
-| [T001](./T001-spec-schema.md) | Spec schema & intake types | Claude | — | ready |
-| [T002](./T002-planner-skeleton.md) | Planner module skeleton | Claude | T001 | ready\* |
-| [T003](./T003-generator-interface.md) | Generator package interface | Claude | T001 | ready\* |
-| [T004](./T004-validator-runner.md) | Validator build runner | Claude | T001 | ready\* |
-| [T005](./T005-cli-scaffold.md) | CLI scaffold (`aaf`) | Cursor | — | ready |
-| [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | ready |
+| [T001](./T001-spec-schema.md) | Spec schema & intake types | Claude | — | done |
+| [T002](./T002-planner-skeleton.md) | Planner module skeleton | Claude | T001 | done |
+| [T003](./T003-generator-interface.md) | Generator package interface | Claude | T001 | done |
+| [T004](./T004-validator-runner.md) | Validator build runner | Claude | T001 | done |
+| [T005](./T005-cli-scaffold.md) | CLI scaffold (`aaf`) | Cursor | — | done |
+| [T006](./T006-templates-baseline.md) | Baseline app templates | Cursor | — | done |
 | [T007](./T007-pipeline-orchestrator.md) | Pipeline orchestrator wiring | Cursor | T001–T004 stubs | done |
 | [T008](./T008-e2e-smoke-harness.md) | E2E smoke harness | Cursor | T005, T007 | done |
 | [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | done |
-| [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | review |
+| [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | done |
+| [T011](./T011-template-generation.md) | Template-based generation | Cursor | T009 | done |
+| [T012](./T012-cli-output-cleanup.md) | CLI output cleanup (`--force` + fail-fast outDir) | Cursor | T007, T008 | review |
 
-\*T002–T004 can start in parallel once T001’s exported types land (or against agreed stub interfaces in the same PR series). Prefer merging T001 first.
+\*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.
 
 ## Parallelism notes
 
 - **Claude** owns core/generator/validator packages — can run T002, T003, T004 in three worktrees after T001.  
 - **Cursor** owns CLI + templates immediately (T005 ∥ T006), then pipeline/e2e after stubs exist.  
+- **T011 ∥ T012:** T011 owns `packages/generator` + `templates/`; T012 owns pipeline outDir/`--force` cleanup — do not cross.  
 - Do not touch another task’s `owns:` paths.

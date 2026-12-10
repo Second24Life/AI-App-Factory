@@ -13,10 +13,14 @@ Options:
   -p, --prompt <text>        App description (alternative to the positional argument)
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory for the generated project (default: ${DEFAULT_OUT_DIR})
-      --force                Overwrite a non-empty output directory (default: refuse)
+      --force                Replace a previous aaf output dir (requires .aaf-output.json)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show this help
   -v, --version              Show version
+
+Notes:
+  --force only replaces directories that contain .aaf-output.json from a prior aaf run.
+  Unmarked dirs, dirs that contain .git, symlinks, and dangerous paths are refused.
 
 Exit codes:
   0  pipeline completed with template-backed generation

@@ -9,6 +9,7 @@ import { STUB_GENERATOR_ID, TEMPLATE_GENERATOR_ID } from '@aaf/generator';
 
 import { intakeFromPrompt } from './intake.js';
 import { PipelineStageError } from './errors.js';
+import { AAF_OUTPUT_MARKER, writeAafOutputMarker } from './out-dir.js';
 import { runPipeline } from './run-pipeline.js';
 import { PIPELINE_STAGES } from './types.js';
 
@@ -236,7 +237,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.deepEqual(result.stubStages, []);
   });
 
-  it('refuses a non-empty outDir unless overwrite is set', async () => {
+  it('refuses a non-empty outDir unless overwrite is set (fail-fast before plan)', async () => {
     const outDir = path.join(tempRoot, 'occupied');
     await mkdir(outDir, { recursive: true });
     await writeFile(path.join(outDir, 'keep-me.txt'), 'existing\n', 'utf8');
@@ -248,8 +249,24 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(blocked.status, 'failed');
     assert.equal(blocked.error?.stage, 'package');
     assert.match(blocked.message, /Output directory is not empty/);
+    // Fail-fast: expensive stages must not have run.
+    assert.equal(blocked.plan, undefined);
+    assert.equal(blocked.extraction, undefined);
+    assert.equal(blocked.validation, undefined);
     assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
 
+    // Overwrite without an aaf marker must also fail fast (do not wipe foreign dirs).
+    const unmarked = await runPipeline(
+      { prompt: 'Occupied out dir', outDir },
+      { overwrite: true, validate: { steps: [], tempRoot } },
+    );
+    assert.equal(unmarked.status, 'failed');
+    assert.equal(unmarked.error?.stage, 'package');
+    assert.match(unmarked.message, /not created by aaf/i);
+    assert.equal(unmarked.plan, undefined);
+    assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
+
+    await writeAafOutputMarker(outDir);
     const overwritten = await runPipeline(
       { prompt: 'Occupied out dir', outDir },
       { overwrite: true, validate: { steps: [], tempRoot } },
@@ -257,6 +274,51 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(overwritten.status, 'ok');
     assert.equal(overwritten.outDir, outDir);
     await accessGenerated(outDir);
+  });
+
+  it('with overwrite and marker, removes stale files so outDir matches the new tree', async () => {
+    const outDir = path.join(tempRoot, 'stale-overwrite');
+    await mkdir(path.join(outDir, 'legacy'), { recursive: true });
+    await writeFile(path.join(outDir, 'stale.txt'), 'should-be-gone\n', 'utf8');
+    await writeFile(path.join(outDir, 'legacy', 'old.txt'), 'legacy\n', 'utf8');
+    await writeAafOutputMarker(outDir);
+
+    const result = await runPipeline(
+      { prompt: 'Fresh overwrite app', outDir },
+      { overwrite: true, validate: { steps: [], tempRoot } },
+    );
+
+    assert.equal(result.status, 'ok');
+    assert.equal(result.outDir, outDir);
+    await accessGenerated(outDir);
+
+    await assert.rejects(() => readFile(path.join(outDir, 'stale.txt'), 'utf8'), {
+      code: 'ENOENT',
+    });
+    await assert.rejects(() => readFile(path.join(outDir, 'legacy', 'old.txt'), 'utf8'), {
+      code: 'ENOENT',
+    });
+  });
+
+  it('refuses dangerous outDir targets even with overwrite (fail-fast)', async () => {
+    const cases: Array<{ outDir: string; pattern: RegExp }> = [
+      { outDir: path.parse(tempRoot).root, pattern: /filesystem root/i },
+      { outDir: os.homedir(), pattern: /home directory/i },
+      { outDir: process.cwd(), pattern: /current working directory/i },
+      { outDir: path.dirname(process.cwd()), pattern: /ancestor of the working directory/i },
+    ];
+
+    for (const { outDir, pattern } of cases) {
+      const result = await runPipeline(
+        { prompt: 'Dangerous out dir', outDir },
+        { overwrite: true, validate: { steps: [], tempRoot } },
+      );
+      assert.equal(result.status, 'failed', outDir);
+      assert.equal(result.error?.stage, 'package', outDir);
+      assert.match(result.message, pattern, outDir);
+      assert.equal(result.plan, undefined, `must fail before plan for ${outDir}`);
+      assert.equal(result.extraction, undefined, `must fail before intake for ${outDir}`);
+    }
   });
 
   it('can still force the stub generator via generate.forceStub', async () => {
@@ -272,6 +334,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.match(result.message, /stub stages/i);
     const index = await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
     assert.match(index, /is running/);
+    await readFile(path.join(outDir, AAF_OUTPUT_MARKER), 'utf8');
   });
 
   it('fails intake on empty prompt', async () => {
@@ -288,5 +351,20 @@ describe('runPipeline', { timeout: 180_000 }, () => {
 
 async function accessGenerated(outDir: string): Promise<void> {
   await readFile(path.join(outDir, 'package.json'), 'utf8');
-  await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
+  await readFile(path.join(outDir, AAF_OUTPUT_MARKER), 'utf8');
+  // node-api → src/server.ts; stub fallback → src/index.ts; vite-react → src/App.tsx
+  const candidates = [
+    path.join(outDir, 'src', 'server.ts'),
+    path.join(outDir, 'src', 'index.ts'),
+    path.join(outDir, 'src', 'App.tsx'),
+  ];
+  for (const candidate of candidates) {
+    try {
+      await readFile(candidate, 'utf8');
+      return;
+    } catch {
+      // try next
+    }
+  }
+  assert.fail(`expected a generated entrypoint under ${path.join(outDir, 'src')}`);
 }
