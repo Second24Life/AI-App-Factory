@@ -36,4 +36,6 @@ API keys are never logged. Error messages redact secrets. No network is used whe
 Truncated completions (`stop_reason=max_tokens` / `finish_reason=length`) raise a typed
 `LlmError` with `code: 'truncated'` so callers do not treat partial JSON as a generic parse failure.
 
-429 responses honor `Retry-After` (delta-seconds or HTTP-date), capped at 60s.
+429 responses honor `Retry-After` (non-negative integer seconds or HTTP-date), capped at
+**60s independently** of the exponential-backoff `maxDelayMs` (default 8s). Invalid numeric
+lookalikes (`1.5`, `-5`) are ignored so the client falls back to normal backoff.

@@ -64,7 +64,12 @@ templates/      # starter trees referenced by generator
 - Run validation in a dedicated temp directory.  
 - No network from generated app during smoke except what owner later configures.  
 - Do not execute arbitrary shell from the LLM without an allowlist.  
-- API keys only via environment; never write secrets into generated repos by default.
+- API keys only via environment; never write secrets into generated repos by default.  
+- LLM fixer patches are allowlisted to `src/` application sources only (no `package.json` scripts, no `*.test.*` / `tests/`).
+
+### Debt / follow-ups
+
+- **Isolate validate in a no-network container** (Docker / gVisor / similar): even with path allowlists, `npm run typecheck|build|test` still executes project scripts and any test runner under the host user (`HOME`, network). A container with egress denied and a read-only rootfs would bound residual RCE/exfil risk from prompt injection through the fix loop.
 
 ## Testing strategy (factory)
 

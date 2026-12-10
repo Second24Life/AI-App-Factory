@@ -35,7 +35,8 @@ const PATCH_SCHEMA = {
 const SYSTEM_PROMPT = [
   'You repair a generated TypeScript project so typecheck/build/test pass.',
   'Reply with one JSON object: {"reason":"...","files":[{"path":"relative/posix","content":"full file"}]}',
-  'Only edit source/test TypeScript or JavaScript files under src/, tests/, test/, or __tests__/.',
+  'Only edit application source under src/ (TypeScript/JavaScript).',
+  'Never create or modify test files (*.test.*, *.spec.*, tests/, test/, __tests__/).',
   'Never modify package.json, lockfiles, .npmrc, tsconfig, vite/eslint/webpack configs, .git, or node_modules.',
   'Prefer minimal full-file replacements.',
 ].join(' ');
@@ -57,8 +58,12 @@ const DENIED_BASENAME = new Set([
 const DENIED_PATH_RE =
   /(?:^|\/)(?:\.npmrc|\.yarnrc(?:\.yml)?|\.pnpmfile\.cjs|tsconfig(?:\.[^/]+)?\.json|jsconfig(?:\.[^/]+)?\.json|vite\.config\.[^/]+|vitest\.config\.[^/]+|eslint\.config\.[^/]+|\.eslintrc(?:\.[^/]+)?|prettier\.config\.[^/]+|\.prettierrc(?:\.[^/]+)?|webpack\.config\.[^/]+|rollup\.config\.[^/]+|next\.config\.[^/]+|babel\.config\.[^/]+|\.babelrc(?:\.[^/]+)?)$/i;
 
-/** Only source/test code — never package manifests or tool configs. */
-const ALLOWED_PATH_RE = /^(?:src|tests|test|__tests__)(?:\/.+)?\.(?:ts|tsx|js|jsx|mjs|cjs)$/i;
+// Only application source under src/ — never tests. Generated node-api runs
+// `node --test` on src test globs during --validate, so a fixer-written
+// "*.test.*" / "*.spec.*" file would execute arbitrary code.
+const ALLOWED_PATH_RE = /^src(?:\/.+)?\.(?:ts|tsx|js|jsx|mjs|cjs)$/i;
+const TEST_PATH_RE =
+  /(?:^|\/)(?:tests|test|__tests__)(?:\/|$)|(?:^|\/)[^/]+\.(?:test|spec)\.[^/]+$/i;
 
 export interface LlmFixerOptions {
   provider: LlmProvider;
@@ -75,6 +80,7 @@ export interface LlmFixerOptions {
  *
  * `package.json` (including `scripts` / `bin` / lifecycle fields) is never patchable:
  * validate runs `npm run typecheck|lint|build|test`, so a rewritten script is RCE.
+ * Test files are never patchable: generated `npm test` would execute them.
  */
 export class LlmFixer implements Fixer {
   readonly id: string;
@@ -170,6 +176,7 @@ export function isLlmPatchablePath(rel: string): boolean {
   const base = normalized.split('/').pop()?.toLowerCase() ?? '';
   if (DENIED_BASENAME.has(base)) return false;
   if (DENIED_PATH_RE.test(normalized)) return false;
+  if (TEST_PATH_RE.test(normalized)) return false;
   return ALLOWED_PATH_RE.test(normalized);
 }
 

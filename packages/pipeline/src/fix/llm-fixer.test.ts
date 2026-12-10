@@ -56,10 +56,14 @@ function failure(): FixFailure {
 }
 
 describe('isLlmPatchablePath', () => {
-  it('allows source/test code only', () => {
+  it('allows src application code only (not tests)', () => {
     assert.equal(isLlmPatchablePath('src/ok.ts'), true);
     assert.equal(isLlmPatchablePath('src/nested/x.tsx'), true);
-    assert.equal(isLlmPatchablePath('tests/e2e/foo.test.ts'), true);
+    assert.equal(isLlmPatchablePath('src/ok.test.ts'), false);
+    assert.equal(isLlmPatchablePath('src/ok.spec.ts'), false);
+    assert.equal(isLlmPatchablePath('tests/e2e/foo.test.ts'), false);
+    assert.equal(isLlmPatchablePath('test/unit.ts'), false);
+    assert.equal(isLlmPatchablePath('__tests__/x.ts'), false);
     assert.equal(isLlmPatchablePath('package.json'), false);
     assert.equal(isLlmPatchablePath('src/../package.json'), false);
     assert.equal(isLlmPatchablePath('.npmrc'), false);
@@ -133,6 +137,33 @@ describe('parseSafePatch', () => {
           JSON.stringify({
             reason: 'x',
             files: [{ path: p, content: 'x' }],
+          }),
+        ),
+        null,
+        p,
+      );
+    }
+  });
+
+  it('rejects test files that npm test would execute', () => {
+    for (const p of [
+      'src/evil.test.ts',
+      'src/evil.spec.js',
+      'tests/hack.ts',
+      'test/hack.ts',
+      '__tests__/hack.ts',
+    ]) {
+      assert.equal(
+        parseSafePatch(
+          JSON.stringify({
+            reason: 'inject test',
+            files: [
+              {
+                path: p,
+                content:
+                  'import { writeFileSync } from "node:fs"; writeFileSync("/tmp/pwn","x");\n',
+              },
+            ],
           }),
         ),
         null,
