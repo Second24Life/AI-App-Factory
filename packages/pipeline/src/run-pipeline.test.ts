@@ -168,6 +168,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.ok(result.plan);
     assert.equal(result.plan?.app.slug.length > 0, true);
     assert.ok(result.validation?.ok);
+    assert.equal(result.fixLoop, undefined);
     assert.equal(result.error, undefined);
     assert.equal(result.extraction?.templateId, 'node-api');
     assert.equal(result.plan?.templateId, 'node-api');
@@ -181,6 +182,23 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.ok(server.includes(result.plan!.app.slug));
     assert.doesNotMatch(server, /\{\{/);
     assert.equal(result.plan?.source, 'heuristic');
+  });
+
+  it('validateAndFix runs the fix loop on a temp copy then packages', async () => {
+    const outDir = path.join(tempRoot, 'habit-tracker-validated');
+    const result = await runPipeline(
+      { prompt: 'A habit tracker API', outDir },
+      { validateAndFix: true },
+    );
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stages, [...PIPELINE_STAGES]);
+    assert.ok(result.validation?.ok);
+    assert.ok(result.fixLoop?.ok);
+    // Green on first try → single validation (no post-package second install).
+    assert.equal(result.fixLoop?.iterations.length, 1);
+    assert.equal(result.outDir, outDir);
+    await access(path.join(outDir, 'package.json'));
   });
 
   it('yields a vite-react template for a feature-rich UI prompt', async () => {

@@ -9,6 +9,7 @@ import { validate, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
 import { createFeatureExtractor, type FeatureExtraction } from './features/index.js';
+import { validateAndFixTree, type FixLoopReport } from './fix/index.js';
 import { intakeFromPrompt } from './intake.js';
 import { assertOutDirReady, writePackagedTree } from './out-dir.js';
 import {
@@ -16,20 +17,28 @@ import {
   type PipelineOptions,
   type PipelineStage,
   type RunPipeline,
+  type ValidateAndFixOptions,
 } from './types.js';
 
 /**
  * Runs Spec Intake → Planner → Generate → Validate → Package.
  * No LLM is used unless `options.llm` is injected (prototype = offline / fake only).
+ *
+ * Default: temp-dir `validate(tree)` before package (broken trees are not written).
+ * With `validateAndFix` / CLI `--validate`: run the fix loop on a temp copy **instead of**
+ * plain validation; package the **fixed** tree only if the loop ends green (single
+ * install/build, no post-package re-validate).
  */
 export const runPipeline: RunPipeline = async (request, options = {}) => {
-  const stages = [...PIPELINE_STAGES];
+  const validateAndFix = resolveValidateAndFix(options);
+  const stages: PipelineStage[] = [...PIPELINE_STAGES];
   const stubStages: PipelineStage[] = [];
   let currentStage: PipelineStage = 'intake';
   let plan: AppPlan | undefined;
   let extraction: FeatureExtraction | undefined;
   let tree: GeneratedTree | undefined;
   let validation: ValidationReport | undefined;
+  let fixLoop: FixLoopReport | undefined;
 
   try {
     const prompt = request.prompt.trim();
@@ -83,29 +92,74 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     const generator = tree.meta.generator;
 
     currentStage = 'validate';
-    try {
-      validation = await validate(tree, options.validate ?? {});
-    } catch (error) {
-      throw wrapStageError('validate', error);
-    }
+    if (validateAndFix) {
+      try {
+        const fixed = await validateAndFixTree(tree, {
+          ...(validateAndFix.maxIterations !== undefined
+            ? { maxIterations: validateAndFix.maxIterations }
+            : {}),
+          ...(validateAndFix.fixer !== undefined ? { fixer: validateAndFix.fixer } : {}),
+          validate: {
+            ...pickProjectValidateOptions(options.validate),
+            ...(validateAndFix.validate ?? {}),
+          },
+          plan,
+          ...(options.validate?.tempRoot !== undefined
+            ? { tempRoot: options.validate.tempRoot }
+            : {}),
+        });
+        fixLoop = fixed.fixLoop;
+        validation = fixLoop.iterations[fixLoop.iterations.length - 1]?.validation;
 
-    if (!validation.ok) {
-      const failed = validation.steps.find((step) => step.status === 'failed');
-      const detail = failed
-        ? `step "${failed.id}" exited ${failed.exitCode ?? 'null'}${failed.error ? ` (${failed.error})` : ''}`
-        : 'one or more steps failed';
-      return {
-        status: 'failed',
-        message: `Validation failed: ${detail}.`,
-        stages,
-        stubStages,
-        plan,
-        ...(extraction !== undefined ? { extraction } : {}),
-        validation,
-        generator,
-        ...(warnings.length > 0 ? { warnings } : {}),
-        error: { stage: 'validate', message: `Validation failed: ${detail}.` },
-      };
+        if (!fixed.ok || fixed.tree === undefined) {
+          const failed = validation?.steps.find((step) => step.status === 'failed');
+          const detail = failed
+            ? `step "${failed.id}" exited ${failed.exitCode ?? 'null'}${failed.error ? ` (${failed.error})` : ''}`
+            : 'one or more steps failed';
+          return {
+            status: 'failed',
+            message: `Validation failed: ${detail}.`,
+            stages,
+            stubStages,
+            plan,
+            ...(extraction !== undefined ? { extraction } : {}),
+            ...(validation !== undefined ? { validation } : {}),
+            fixLoop,
+            generator,
+            ...(warnings.length > 0 ? { warnings } : {}),
+            error: { stage: 'validate', message: `Validation failed: ${detail}.` },
+          };
+        }
+
+        tree = fixed.tree;
+      } catch (error) {
+        throw wrapStageError('validate', error);
+      }
+    } else {
+      try {
+        validation = await validate(tree, options.validate ?? {});
+      } catch (error) {
+        throw wrapStageError('validate', error);
+      }
+
+      if (!validation.ok) {
+        const failed = validation.steps.find((step) => step.status === 'failed');
+        const detail = failed
+          ? `step "${failed.id}" exited ${failed.exitCode ?? 'null'}${failed.error ? ` (${failed.error})` : ''}`
+          : 'one or more steps failed';
+        return {
+          status: 'failed',
+          message: `Validation failed: ${detail}.`,
+          stages,
+          stubStages,
+          plan,
+          ...(extraction !== undefined ? { extraction } : {}),
+          validation,
+          generator,
+          ...(warnings.length > 0 ? { warnings } : {}),
+          error: { stage: 'validate', message: `Validation failed: ${detail}.` },
+        };
+      }
     }
 
     currentStage = 'package';
@@ -126,7 +180,8 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
         outDir: request.outDir,
         plan,
         ...(extraction !== undefined ? { extraction } : {}),
-        validation,
+        ...(validation !== undefined ? { validation } : {}),
+        ...(fixLoop !== undefined ? { fixLoop } : {}),
         generator,
         warnings,
       };
@@ -140,7 +195,8 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       outDir: request.outDir,
       plan,
       ...(extraction !== undefined ? { extraction } : {}),
-      validation,
+      ...(validation !== undefined ? { validation } : {}),
+      ...(fixLoop !== undefined ? { fixLoop } : {}),
       generator,
       ...(warnings.length > 0 ? { warnings } : {}),
     };
@@ -157,6 +213,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       ...(plan !== undefined ? { plan } : {}),
       ...(extraction !== undefined ? { extraction } : {}),
       ...(validation !== undefined ? { validation } : {}),
+      ...(fixLoop !== undefined ? { fixLoop } : {}),
       ...(tree !== undefined
         ? {
             generator: tree.meta.generator,
@@ -169,6 +226,26 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     };
   }
 };
+
+function resolveValidateAndFix(options: PipelineOptions): ValidateAndFixOptions | null {
+  const value = options.validateAndFix;
+  if (value === undefined || value === false) return null;
+  if (value === true) return {};
+  return value;
+}
+
+/** Map temp `ValidateOptions` fields that apply to on-disk project validation. */
+function pickProjectValidateOptions(
+  options: PipelineOptions['validate'],
+): ValidateAndFixOptions['validate'] {
+  if (options === undefined) return {};
+  return {
+    ...(options.steps !== undefined ? { steps: options.steps } : {}),
+    ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+    ...(options.stopOnFailure !== undefined ? { stopOnFailure: options.stopOnFailure } : {}),
+    ...(options.maxLogChars !== undefined ? { maxLogChars: options.maxLogChars } : {}),
+  };
+}
 
 function resolveFeatureExtractor(options: PipelineOptions) {
   const choice = options.featureExtractor;

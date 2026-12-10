@@ -58,6 +58,9 @@ describe('runCli', () => {
     assert.match(t.stdout(), /Usage:/);
     assert.match(t.stdout(), /--prompt-file/);
     assert.match(t.stdout(), /--force/);
+    assert.match(t.stdout(), /--validate/);
+    assert.match(t.stdout(), /--max-fix-iterations/);
+    assert.match(t.stdout(), /temp copy/);
     assert.match(t.stdout(), /3 {2}stub fallback/);
     assert.match(t.stdout(), /warnings/);
   });
@@ -229,6 +232,41 @@ describe('runCli', () => {
     const opts = seenOptions as { overwrite?: boolean; generate?: { templateRoot?: string } };
     assert.equal(opts.overwrite, true);
     assert.ok(opts.generate?.templateRoot);
+  });
+
+  it('passes validateAndFix when --validate is set', async () => {
+    let seenOptions: unknown;
+    const t = fakeIo({
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
+      runPipeline: async (_request, options) => {
+        seenOptions = options;
+        return stubResult({
+          status: 'ok',
+          message: 'ok',
+          stubStages: [],
+          stages: ['intake', 'plan', 'generate', 'validate', 'package'],
+        });
+      },
+    });
+    await runCli(['idea', '--validate', '--max-fix-iterations', '4'], t.io);
+    const opts = seenOptions as {
+      validateAndFix?: { maxIterations?: number };
+    };
+    assert.deepEqual(opts.validateAndFix, { maxIterations: 4 });
+  });
+
+  it('does not enable validateAndFix by default', async () => {
+    let seenOptions: unknown;
+    const t = fakeIo({
+      cwd: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..'),
+      runPipeline: async (_request, options) => {
+        seenOptions = options;
+        return stubResult({ status: 'ok', message: 'ok', stubStages: [] });
+      },
+    });
+    await runCli(['idea'], t.io);
+    const opts = seenOptions as { validateAndFix?: unknown };
+    assert.equal(opts.validateAndFix, undefined);
   });
 
   it('reads the prompt from --prompt-file relative to cwd', async () => {

@@ -8,8 +8,9 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 1. **Spec Intake** — natural-language prompt → canonical `AppSpec` via deterministic feature extraction (RU/EN keyword catalog; offline). Unknown prompts stay core-only.
 2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected). Intake attaches `templateId` (`node-api` | `vite-react`).
 3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (template copy + placeholder substitution; emits `plan-manifest.json`).
-4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator` (allowlisted env + commands).
+4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator` (allowlisted env + commands). Broken trees are not packaged.
 5. **Package** — atomically write the tree to `request.outDir` and add ownership marker `.aaf-output.json`.
+6. **Fix loop** (optional) — when `validateAndFix` / CLI `--validate` is set: replace plain temp validation with a validate→fix loop on a temp copy; package the **fixed** tree only if green (no double install; install artifacts stay in temp).
 
 Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`:
 
@@ -20,10 +21,13 @@ Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`
 - filesystem root / UNC root, home, cwd, factory repo root, their ancestors, and paths inside the factory `.git` → refuse (realpath-aware; win32 case-insensitive)
 
 ```
-prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
-                 │                 │         │
-           features/template  (optional llm) templates/<id>
+prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate[/Fix] ──► Package ──► outDir
+                 │                 │         │              │
+           features/template  (optional llm) templates/<id>  temp dir
 ```
+
+Default: plain temp validation before package. With CLI `--validate` / `options.validateAndFix`,
+the fix loop runs on the temp copy instead; `outDir` is written only when green.
 
 ## Status values
 
@@ -31,7 +35,7 @@ prompt ──► Intake (rules) ──► Planner ──► Generate ──► V
 |----------|---------|
 | `ok` | All stages completed with template-backed generation |
 | `stub` | Pipeline finished and wrote output, but at least one stage used a stub (e.g. `generate.forceStub`, unknown `templateId`, or unresolved `templates/`) |
-| `failed` | A stage failed; see `error.stage` / `error.message` (and `validation` when validate failed) |
+| `failed` | A stage failed; see `error.stage` / `error.message` (and `validation` / `fixLoop` when validate failed) |
 
 Successful results include `generator` (`template` \| `stub`). Stub runs also set `warnings` with the fallback reason. The CLI maps `stub` to exit code **3** and surfaces both fields in `--json`. Successful template runs exit **0**.
 
@@ -50,6 +54,12 @@ if (result.status === 'failed') {
 } else {
   console.log(result.outDir, result.stubStages);
 }
+
+// Optional validate → fix (deterministic fixer; no network LLM):
+await runPipeline(
+  { prompt: 'A tiny habit tracker API', outDir: '/tmp/habit-tracker-2' },
+  { validateAndFix: { maxIterations: 3 }, overwrite: true },
+);
 ```
 
 ### Options
@@ -57,10 +67,27 @@ if (result.status === 'failed') {
 - `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline).
 - `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId`, `forceStub`). When `templateRoot` is omitted, the pipeline resolves the repo `templates/` folder.
-- `validate` — forwarded to `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build` (npm install runs inside the validation temp dir with the env allowlist).
+- `validate` — forwarded to pre-package `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build`.
+- `validateAndFix` — `true` or `{ maxIterations?, fixer?, validate? }`. Runs fix loop on a temp tree copy instead of plain validate; packages fixed sources only if green (`npm install`, not `ci`). Default fixer is deterministic / stub-only.
 - `overwrite` — allow replacing a non-empty `outDir` **owned by aaf** (has `.aaf-output.json`, and no `.git`). Default: refuse early. Package writes to a sibling temp dir then renames into place (rollback on failure).
 - `outDir` — optional `OutDirOptions` (cwd/home/repoRoot/realpath/path/platform) for tests and custom safety roots.
 - `signal` — abort signal for the planner LLM path.
+
+### Fixer seam
+
+```ts
+interface Fixer {
+  readonly id: string;
+  fix(failure, files) => patch | null; // patch = { files: [{ path, content }], reason }
+}
+```
+
+Prototype: `DeterministicFixer` (missing import rewrite to a unique generated module keeping
+the original extension; missing `package.json` script). A real LLM fixer can plug in later
+behind a provider flag (`fake` / `anthropic` / openai-compatible) — not implemented here.
+
+Patches apply only under the temp work dir (safe relative paths, symlink refusal, denied
+`.git` / `node_modules` / `.aaf-output.json`, case-insensitive).
 
 ### Ownership marker
 

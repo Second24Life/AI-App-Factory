@@ -33,7 +33,33 @@ export interface ValidateOptions {
   maxLogChars?: number;
 }
 
+/** Options for validating an already-written project directory. */
+export interface ValidateProjectOptions {
+  /**
+   * Allowlisted steps to run, in order.
+   * Default: resolved from the project (`ci`/`install` + scripts that exist).
+   */
+  steps?: readonly ValidationStepId[];
+  /** Per-step timeout in milliseconds. Default: 5 minutes. */
+  timeoutMs?: number;
+  /** Stop at the first failing step and mark the rest as skipped. Default: `true`. */
+  stopOnFailure?: boolean;
+  /** Max characters kept per stream (stdout/stderr) per step; the tail is kept. Default: 64 000. */
+  maxLogChars?: number;
+}
+
 export type StepStatus = 'passed' | 'failed' | 'skipped';
+
+/** Parsed compiler / tool diagnostic (TypeScript today). */
+export interface Diagnostic {
+  /** Project-relative path with POSIX separators; empty for fileless TS5xxx errors. */
+  file: string;
+  line: number;
+  column: number;
+  /** e.g. `TS2307` / `TS5023`. */
+  code: string;
+  message: string;
+}
 
 export interface StepResult {
   id: ValidationStepId;
@@ -48,12 +74,18 @@ export interface StepResult {
   stderr: string;
   /** Set when the process could not be started or was killed. */
   error?: string;
+  /** Parsed diagnostics when the step produced recognizable compiler errors. */
+  diagnostics?: Diagnostic[];
 }
 
 export interface ValidationReport {
   ok: boolean;
   steps: StepResult[];
-  /** Temp directory path; only set when `keepTemp: true` (otherwise it no longer exists). */
+  /**
+   * Directory that was validated.
+   * For `validate(tree)` only set when `keepTemp: true`.
+   * For `validateProject(dir)` always set to the project path.
+   */
   workDir?: string;
   startedAt: string;
   durationMs: number;

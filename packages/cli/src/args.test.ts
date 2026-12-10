@@ -21,6 +21,8 @@ describe('parseCliArgs', () => {
       outDir: DEFAULT_OUT_DIR,
       json: false,
       force: false,
+      validate: false,
+      maxFixIterations: 3,
     });
   });
 
@@ -33,8 +35,27 @@ describe('parseCliArgs', () => {
         outDir: 'build/blog',
         json: true,
         force: true,
+        validate: false,
+        maxFixIterations: 3,
       },
     );
+  });
+
+  it('accepts --validate and --max-fix-iterations', () => {
+    assert.deepEqual(parseCliArgs(['--prompt', 'API', '--validate', '--max-fix-iterations', '5']), {
+      command: 'run',
+      prompt: { kind: 'flag', text: 'API' },
+      outDir: DEFAULT_OUT_DIR,
+      json: false,
+      force: false,
+      validate: true,
+      maxFixIterations: 5,
+    });
+  });
+
+  it('rejects invalid --max-fix-iterations', () => {
+    assert.equal(parseCliArgs(['idea', '--max-fix-iterations', '0']).command, 'error');
+    assert.equal(parseCliArgs(['idea', '--max-fix-iterations', 'nope']).command, 'error');
   });
 
   it('accepts --prompt-file', () => {

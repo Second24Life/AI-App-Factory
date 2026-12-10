@@ -427,6 +427,75 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
     assert.match(readme, /GET \/api\/todos/);
   });
+
+  it('--validate: generates node-api with green fix-loop then packages', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'validated-notes');
+    const { exitCode, stdout, stderr } = await runCli([
+      '--json',
+      '--validate',
+      '--max-fix-iterations',
+      '2',
+      '--prompt',
+      'A tiny notes API',
+      '--out',
+      outDir,
+    ]);
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult & {
+      fixLoop?: { ok?: boolean; iterations?: unknown[] };
+    };
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'validate', 'package']);
+    assert.ok(result.validation?.ok);
+    assert.equal(result.fixLoop?.ok, true);
+    assert.ok((result.fixLoop?.iterations?.length ?? 0) >= 1);
+
+    await access(path.join(outDir, 'package.json'));
+    await access(path.join(outDir, 'src', 'server.ts'));
+  });
+
+  it('--validate: generates vite-react with green fix-loop then packages', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'validated-react');
+    const { exitCode, stdout, stderr } = await runCli([
+      '--json',
+      '--validate',
+      '--prompt',
+      'React notes app with a simple UI',
+      '--out',
+      outDir,
+    ]);
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult & {
+      fixLoop?: { ok?: boolean; iterations?: unknown[] };
+    };
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+
+    assert.equal(result.status, 'ok');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+    assert.equal(result.fixLoop?.ok, true);
+    await access(path.join(outDir, 'src', 'App.tsx'));
+  });
 });
 
 async function listTree(root: string, prefix = ''): Promise<string[]> {

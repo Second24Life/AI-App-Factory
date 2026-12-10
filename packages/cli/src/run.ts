@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import {
   runPipeline as defaultRunPipeline,
+  toFixLoopJson,
   tryResolveDefaultTemplateRoot,
   type PipelineOptions,
   type PipelineResult,
@@ -71,6 +72,7 @@ export type CliJsonResult =
       /** Stub-fallback / stage notices (non-empty when exit 3 is likely). */
       warnings?: string[];
       validation?: CliValidationSummary;
+      fixLoop?: Record<string, unknown>;
     }
   | {
       ok: false;
@@ -81,6 +83,7 @@ export type CliJsonResult =
         stage?: PipelineResult['stages'][number];
       };
       validation?: CliValidationSummary;
+      fixLoop?: Record<string, unknown>;
     };
 
 export function defaultIo(): CliIo {
@@ -119,7 +122,11 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
   }
 
   const outDir = path.resolve(io.cwd, args.outDir);
-  const pipelineOptions = buildPipelineOptions(io.cwd, args.force);
+  const pipelineOptions = buildPipelineOptions(io.cwd, {
+    force: args.force,
+    validate: args.validate,
+    maxFixIterations: args.maxFixIterations,
+  });
 
   let result: PipelineResult;
   try {
@@ -129,6 +136,9 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
   }
 
   if (result.status === 'failed') {
+    if (!args.json && result.fixLoop !== undefined) {
+      io.stderr(`${result.fixLoop.summary}\n`);
+    }
     return fail(
       io,
       args.json,
@@ -137,6 +147,7 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       EXIT_RUNTIME_ERROR,
       result.error?.stage,
       toValidationSummary(result),
+      result.fixLoop !== undefined ? toFixLoopJson(result.fixLoop) : undefined,
     );
   }
 
@@ -163,6 +174,7 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
         ? { warnings: result.warnings }
         : {}),
       ...(validation !== undefined ? { validation } : {}),
+      ...(result.fixLoop !== undefined ? { fixLoop: toFixLoopJson(result.fixLoop) } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
@@ -174,26 +186,34 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       result.warnings !== undefined && result.warnings.length > 0
         ? `\n  warnings: ${result.warnings.join(' | ')}`
         : '';
-    io.stdout(
-      [
-        `${CLI_NAME}: ${result.message}`,
-        `  prompt:  ${truncate(prompt, 80)}`,
-        `  out:     ${outDir}`,
-        `  stages:  ${result.stages.join(' -> ')}${stubNote}${generatorNote}${warningNote}`,
-        '',
-      ].join('\n'),
-    );
+    const lines = [
+      `${CLI_NAME}: ${result.message}`,
+      `  prompt:  ${truncate(prompt, 80)}`,
+      `  out:     ${outDir}`,
+      `  stages:  ${result.stages.join(' -> ')}${stubNote}${generatorNote}${warningNote}`,
+    ];
+    if (result.fixLoop !== undefined) {
+      lines.push(result.fixLoop.summary);
+    }
+    lines.push('');
+    io.stdout(lines.join('\n'));
   }
 
   return result.status === 'stub' ? EXIT_STUB : EXIT_OK;
 }
 
-function buildPipelineOptions(cwd: string, force: boolean): PipelineOptions {
+function buildPipelineOptions(
+  cwd: string,
+  flags: { force: boolean; validate: boolean; maxFixIterations: number },
+): PipelineOptions {
   const options: PipelineOptions = {};
-  if (force) options.overwrite = true;
+  if (flags.force) options.overwrite = true;
   const templateRoot = tryResolveDefaultTemplateRoot(cwd);
   if (templateRoot !== undefined) {
     options.generate = { templateRoot };
+  }
+  if (flags.validate) {
+    options.validateAndFix = { maxIterations: flags.maxFixIterations };
   }
   return options;
 }
@@ -259,6 +279,7 @@ function fail(
   exitCode: number,
   stage?: PipelineResult['stages'][number],
   validation?: CliValidationSummary,
+  fixLoop?: Record<string, unknown>,
 ): number {
   if (json) {
     const summary: CliJsonResult = {
@@ -270,6 +291,7 @@ function fail(
         ...(stage !== undefined ? { stage } : {}),
       },
       ...(validation !== undefined ? { validation } : {}),
+      ...(fixLoop !== undefined ? { fixLoop } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {

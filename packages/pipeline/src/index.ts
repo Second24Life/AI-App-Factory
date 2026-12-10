@@ -38,6 +38,29 @@ export type {
   FeatureRule,
   TemplateId,
 } from './features/index.js';
+export {
+  DETERMINISTIC_FIXER_ID,
+  DeterministicFixer,
+  createDeterministicFixer,
+  DEFAULT_MAX_FIX_ITERATIONS,
+  formatFixLoopSummary,
+  runValidateFixLoop,
+  toFixLoopJson,
+  validateAndFixTree,
+} from './fix/index.js';
+export type {
+  FilePatch,
+  FixAttempt,
+  FixFailure,
+  Fixer,
+  FixIterationRecord,
+  FixLoopOptions,
+  FixLoopReport,
+  FixPatch,
+  ProjectFiles,
+  ValidateFixTreeOptions,
+  ValidateFixTreeResult,
+} from './fix/index.js';
 export type {
   PipelineOptions,
   PipelineRequest,
@@ -46,4 +69,5 @@ export type {
   PipelineStageFailure,
   PipelineStatus,
   RunPipeline,
+  ValidateAndFixOptions,
 } from './types.js';

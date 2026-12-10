@@ -18,6 +18,9 @@ aaf --prompt-file <path> [options]
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory (default: ./out, resolved against the current dir)
       --force                Replace a previous aaf output directory (see below)
+      --validate             Fix-loop on a temp copy before packaging; write --out only if green
+      --max-fix-iterations <n>
+                             Max fix patches with --validate (default: 3)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show help
   -v, --version              Show version
@@ -25,6 +28,10 @@ aaf --prompt-file <path> [options]
 
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
 Without `--force`, packaging fails if `--out` already contains files.
+The pipeline always validates the generated tree in a temp directory before packaging.
+`--validate` runs a deterministic fix loop on that temp copy instead, and writes `--out`
+only if the loop ends green (fixed sources are packaged; install artifacts stay in the
+temp dir and are discarded).
 
 The CLI resolves the monorepo `templates/` directory and passes it as `generate.templateRoot`
 so generation works when invoked from the repo root or via the CLI package.

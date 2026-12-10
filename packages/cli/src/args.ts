@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 
 export const DEFAULT_OUT_DIR = './out';
+export const DEFAULT_MAX_FIX_ITERATIONS = 3;
 
 /** Where the app description came from. */
 export type PromptSource =
@@ -11,7 +12,15 @@ export type PromptSource =
 export type ParsedArgs =
   | { command: 'help' }
   | { command: 'version' }
-  | { command: 'run'; prompt: PromptSource; outDir: string; json: boolean; force: boolean }
+  | {
+      command: 'run';
+      prompt: PromptSource;
+      outDir: string;
+      json: boolean;
+      force: boolean;
+      validate: boolean;
+      maxFixIterations: number;
+    }
   | { command: 'error'; message: string; json: boolean };
 
 const OPTIONS = {
@@ -20,6 +29,8 @@ const OPTIONS = {
   out: { type: 'string', short: 'o' },
   json: { type: 'boolean', default: false },
   force: { type: 'boolean', default: false },
+  validate: { type: 'boolean', default: false },
+  'max-fix-iterations': { type: 'string' },
   help: { type: 'boolean', short: 'h', default: false },
   version: { type: 'boolean', short: 'v', default: false },
 } as const;
@@ -77,12 +88,28 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     return { command: 'error', message: '--out must not be empty.', json };
   }
 
+  const maxFixRaw = values['max-fix-iterations'];
+  let maxFixIterations = DEFAULT_MAX_FIX_ITERATIONS;
+  if (maxFixRaw !== undefined) {
+    const parsedMax = Number.parseInt(maxFixRaw, 10);
+    if (!Number.isFinite(parsedMax) || parsedMax < 1) {
+      return {
+        command: 'error',
+        message: '--max-fix-iterations must be a positive integer.',
+        json,
+      };
+    }
+    maxFixIterations = parsedMax;
+  }
+
   return {
     command: 'run',
     prompt,
     outDir,
     json: values.json,
     force: values.force,
+    validate: values.validate,
+    maxFixIterations,
   };
 }
 
