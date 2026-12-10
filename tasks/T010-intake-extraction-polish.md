@@ -57,7 +57,7 @@ Real LLM extractor; full feature codegen; schema breaking changes beyond compati
 
 ## Report
 
-- **PR:** (pending — filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/13
 - **Summary:** Renamed upload id to `file-upload` with planner `NEVER_ENTITY_FEATURE_IDS`; UI+entities default `api:true`; widened same-clause negation (features + entities); login-context auth phrases; extended table-driven + plan.entities tests.
 - **Blocked by:** none
 - **Notes for orchestrator:** Follow-up to T009 / PR #12. `npm run ci` and `npm run test:e2e` green.
