@@ -1,0 +1,21 @@
+{
+  "name": "@aaf/generator",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI App Factory code generation: plan → in-memory file tree",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@aaf/core": "0.0.1"
+  }
+}

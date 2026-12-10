@@ -20,3 +20,4 @@ export type {
   SpecIssue,
   StackConstraints,
 } from './spec/types.js';
+export * from './planner/index.js';
