@@ -20,16 +20,21 @@ describe('parseCliArgs', () => {
       prompt: { kind: 'positional', text: 'A todo app' },
       outDir: DEFAULT_OUT_DIR,
       json: false,
+      force: false,
     });
   });
 
-  it('accepts --prompt, --out and --json', () => {
-    assert.deepEqual(parseCliArgs(['--prompt', '  A blog  ', '-o', 'build/blog', '--json']), {
-      command: 'run',
-      prompt: { kind: 'flag', text: 'A blog' },
-      outDir: 'build/blog',
-      json: true,
-    });
+  it('accepts --prompt, --out, --json and --force', () => {
+    assert.deepEqual(
+      parseCliArgs(['--prompt', '  A blog  ', '-o', 'build/blog', '--json', '--force']),
+      {
+        command: 'run',
+        prompt: { kind: 'flag', text: 'A blog' },
+        outDir: 'build/blog',
+        json: true,
+        force: true,
+      },
+    );
   });
 
   it('accepts --prompt-file', () => {

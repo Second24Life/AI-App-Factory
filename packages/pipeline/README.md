@@ -49,6 +49,7 @@ if (result.status === 'failed') {
 - `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline).
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId` hooks).
 - `validate` — forwarded to `@aaf/validator` (steps, timeouts, …).
+- `overwrite` — allow writing into a non-empty `outDir` (default: refuse with a `package` stage error).
 - `signal` — abort signal for the planner LLM path.
 
 Prototype policy: **no real LLM provider and no network model calls** until a later flag lands.

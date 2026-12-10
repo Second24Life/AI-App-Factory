@@ -1,8 +1,8 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 
-import { planApp, PlanInvariantError, SpecValidationError } from '@aaf/core';
-import { generate, STUB_GENERATOR_ID } from '@aaf/generator';
-import { validate, writeTree } from '@aaf/validator';
+import { planApp, PlanInvariantError, SpecValidationError, type AppPlan } from '@aaf/core';
+import { generate, STUB_GENERATOR_ID, type GeneratedTree } from '@aaf/generator';
+import { validate, writeTree, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
 import { intakeFromPrompt } from './intake.js';
@@ -15,6 +15,10 @@ import { PIPELINE_STAGES, type PipelineStage, type RunPipeline } from './types.j
 export const runPipeline: RunPipeline = async (request, options = {}) => {
   const stages = [...PIPELINE_STAGES];
   const stubStages: PipelineStage[] = [];
+  let currentStage: PipelineStage = 'intake';
+  let plan: AppPlan | undefined;
+  let tree: GeneratedTree | undefined;
+  let validation: ValidationReport | undefined;
 
   try {
     const prompt = request.prompt.trim();
@@ -22,12 +26,14 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       throw new PipelineStageError('intake', 'Prompt is empty.');
     }
     if (request.outDir.trim() === '') {
+      currentStage = 'package';
       throw new PipelineStageError('package', 'Output directory is empty.');
     }
 
+    currentStage = 'intake';
     const spec = intakeFromPrompt(prompt);
 
-    let plan;
+    currentStage = 'plan';
     try {
       plan = await planApp(spec, {
         ...(options.llm !== undefined ? { llm: options.llm } : {}),
@@ -37,7 +43,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       throw wrapStageError('plan', error);
     }
 
-    let tree;
+    currentStage = 'generate';
     try {
       tree = await generate(plan, options.generate ?? {});
     } catch (error) {
@@ -47,7 +53,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       stubStages.push('generate');
     }
 
-    let validation;
+    currentStage = 'validate';
     try {
       validation = await validate(tree, options.validate ?? {});
     } catch (error) {
@@ -64,13 +70,15 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
         message: `Validation failed: ${detail}.`,
         stages,
         stubStages,
+        plan,
         validation,
         error: { stage: 'validate', message: `Validation failed: ${detail}.` },
       };
     }
 
+    currentStage = 'package';
     try {
-      await mkdir(request.outDir, { recursive: true });
+      await ensureOutDir(request.outDir, options.overwrite === true);
       await writeTree(tree, request.outDir);
     } catch (error) {
       throw wrapStageError('package', error);
@@ -102,16 +110,33 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     const stageError =
       error instanceof PipelineStageError
         ? error
-        : new PipelineStageError('intake', errorMessage(error), { cause: error });
+        : new PipelineStageError(currentStage, errorMessage(error), { cause: error });
     return {
       status: 'failed',
       message: stageError.message,
       stages,
       stubStages,
+      ...(plan !== undefined ? { plan } : {}),
+      ...(validation !== undefined ? { validation } : {}),
       error: { stage: stageError.stage, message: stageError.message },
     };
   }
 };
+
+/** Create `outDir` if missing; refuse a non-empty directory unless `overwrite` is set. */
+async function ensureOutDir(outDir: string, overwrite: boolean): Promise<void> {
+  try {
+    const entries = await readdir(outDir);
+    if (entries.length > 0 && !overwrite) {
+      throw new PipelineStageError('package', `Output directory is not empty: ${outDir}`);
+    }
+  } catch (error) {
+    if (error instanceof PipelineStageError) throw error;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code !== 'ENOENT') throw error;
+  }
+  await mkdir(outDir, { recursive: true });
+}
 
 function wrapStageError(stage: PipelineStage, error: unknown): PipelineStageError {
   if (error instanceof PipelineStageError) return error;

@@ -8,7 +8,7 @@ export {
   EXIT_USAGE_ERROR,
   EXIT_STUB,
 } from './run.js';
-export type { CliIo, CliJsonResult } from './run.js';
+export type { CliIo, CliJsonResult, CliValidationSummary } from './run.js';
 export { runPipeline, PIPELINE_STAGES, PipelineStageError, intakeFromPrompt } from '@aaf/pipeline';
 export type {
   PipelineRequest,

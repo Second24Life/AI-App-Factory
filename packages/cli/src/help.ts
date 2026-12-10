@@ -13,6 +13,7 @@ Options:
   -p, --prompt <text>        App description (alternative to the positional argument)
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory for the generated project (default: ${DEFAULT_OUT_DIR})
+      --force                Overwrite a non-empty output directory (default: refuse)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show this help
   -v, --version              Show version
@@ -26,6 +27,6 @@ Exit codes:
 Examples:
   ${CLI_NAME} "A todo list API with users and tags"
   ${CLI_NAME} --prompt "A habit tracker" --out .\\habit-tracker --json
-  ${CLI_NAME} --prompt-file .\\idea.txt
+  ${CLI_NAME} --prompt-file .\\idea.txt --force
 `;
 }

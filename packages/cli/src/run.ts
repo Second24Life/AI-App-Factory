@@ -25,6 +25,16 @@ export interface CliIo {
   runPipeline: RunPipeline;
 }
 
+/** Compact validation summary embedded in `--json` output. */
+export interface CliValidationSummary {
+  ok: boolean;
+  steps: Array<{
+    id: string;
+    status: string;
+    exitCode: number | null;
+  }>;
+}
+
 /** JSON summary printed with `--json`. Stable contract for scripts and the API layer. */
 export type CliJsonResult =
   | {
@@ -37,6 +47,7 @@ export type CliJsonResult =
       outDir: string;
       stages: PipelineResult['stages'];
       stubStages: PipelineResult['stubStages'];
+      validation?: CliValidationSummary;
     }
   | {
       ok: false;
@@ -46,6 +57,7 @@ export type CliJsonResult =
         message: string;
         stage?: PipelineResult['stages'][number];
       };
+      validation?: CliValidationSummary;
     };
 
 export function defaultIo(): CliIo {
@@ -87,7 +99,7 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
 
   let result: PipelineResult;
   try {
-    result = await io.runPipeline({ prompt, outDir });
+    result = await io.runPipeline({ prompt, outDir }, args.force ? { overwrite: true } : {});
   } catch (error) {
     return fail(io, args.json, 'runtime_error', errorMessage(error), EXIT_RUNTIME_ERROR);
   }
@@ -100,10 +112,12 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       result.error?.message ?? result.message,
       EXIT_RUNTIME_ERROR,
       result.error?.stage,
+      toValidationSummary(result),
     );
   }
 
   if (args.json) {
+    const validation = toValidationSummary(result);
     const summary: CliJsonResult = {
       ok: true,
       version: CLI_VERSION,
@@ -114,6 +128,7 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       outDir,
       stages: result.stages,
       stubStages: result.stubStages,
+      ...(validation !== undefined ? { validation } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
@@ -143,6 +158,18 @@ async function resolvePrompt(source: PromptSource, io: CliIo): Promise<string> {
   }
 }
 
+function toValidationSummary(result: PipelineResult): CliValidationSummary | undefined {
+  if (result.validation === undefined) return undefined;
+  return {
+    ok: result.validation.ok,
+    steps: result.validation.steps.map((step) => ({
+      id: step.id,
+      status: step.status,
+      exitCode: step.exitCode,
+    })),
+  };
+}
+
 function fail(
   io: CliIo,
   json: boolean,
@@ -150,6 +177,7 @@ function fail(
   message: string,
   exitCode: number,
   stage?: PipelineResult['stages'][number],
+  validation?: CliValidationSummary,
 ): number {
   if (json) {
     const summary: CliJsonResult = {
@@ -160,6 +188,7 @@ function fail(
         message,
         ...(stage !== undefined ? { stage } : {}),
       },
+      ...(validation !== undefined ? { validation } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {

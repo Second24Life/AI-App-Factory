@@ -11,7 +11,7 @@ export type PromptSource =
 export type ParsedArgs =
   | { command: 'help' }
   | { command: 'version' }
-  | { command: 'run'; prompt: PromptSource; outDir: string; json: boolean }
+  | { command: 'run'; prompt: PromptSource; outDir: string; json: boolean; force: boolean }
   | { command: 'error'; message: string; json: boolean };
 
 const OPTIONS = {
@@ -19,6 +19,7 @@ const OPTIONS = {
   'prompt-file': { type: 'string', short: 'f' },
   out: { type: 'string', short: 'o' },
   json: { type: 'boolean', default: false },
+  force: { type: 'boolean', default: false },
   help: { type: 'boolean', short: 'h', default: false },
   version: { type: 'boolean', short: 'v', default: false },
 } as const;
@@ -76,7 +77,13 @@ export function parseCliArgs(argv: readonly string[]): ParsedArgs {
     return { command: 'error', message: '--out must not be empty.', json };
   }
 
-  return { command: 'run', prompt, outDir, json: values.json };
+  return {
+    command: 'run',
+    prompt,
+    outDir,
+    json: values.json,
+    force: values.force,
+  };
 }
 
 function errorMessage(error: unknown): string {

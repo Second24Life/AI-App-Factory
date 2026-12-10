@@ -55,6 +55,7 @@ describe('runCli', () => {
     assert.equal(await runCli(['--help'], t.io), EXIT_OK);
     assert.match(t.stdout(), /Usage:/);
     assert.match(t.stdout(), /--prompt-file/);
+    assert.match(t.stdout(), /--force/);
     assert.match(t.stdout(), /3 {2}pipeline completed/);
   });
 
@@ -64,8 +65,39 @@ describe('runCli', () => {
     assert.equal(t.stdout(), `${CLI_VERSION}\n`);
   });
 
-  it('prints a JSON summary with --json and resolves --out against cwd', async () => {
-    const t = fakeIo();
+  it('prints a JSON summary with --json, validation, and resolves --out against cwd', async () => {
+    const t = fakeIo({
+      runPipeline: async () =>
+        stubResult({
+          validation: {
+            ok: true,
+            steps: [
+              {
+                id: 'install',
+                command: 'npm install',
+                status: 'passed',
+                exitCode: 0,
+                timedOut: false,
+                durationMs: 1,
+                stdout: '',
+                stderr: '',
+              },
+              {
+                id: 'build',
+                command: 'npm run build',
+                status: 'passed',
+                exitCode: 0,
+                timedOut: false,
+                durationMs: 1,
+                stdout: '',
+                stderr: '',
+              },
+            ],
+            startedAt: '2026-01-01T00:00:00.000Z',
+            durationMs: 2,
+          },
+        }),
+    });
     const code = await runCli(['--prompt', 'A todo API', '--out', 'todo', '--json'], t.io);
     assert.equal(code, EXIT_STUB);
     const result = JSON.parse(t.stdout()) as CliJsonResult;
@@ -80,6 +112,13 @@ describe('runCli', () => {
       outDir: path.resolve(cwd, 'todo'),
       stages: ['intake', 'plan', 'generate', 'validate', 'package'],
       stubStages: ['generate'],
+      validation: {
+        ok: true,
+        steps: [
+          { id: 'install', status: 'passed', exitCode: 0 },
+          { id: 'build', status: 'passed', exitCode: 0 },
+        ],
+      },
     });
     assert.equal(t.stderr(), '');
   });
@@ -94,15 +133,30 @@ describe('runCli', () => {
   });
 
   it('passes the prompt and absolute outDir to the pipeline', async () => {
-    let seen: unknown;
+    let seenRequest: unknown;
+    let seenOptions: unknown;
     const t = fakeIo({
-      runPipeline: async (request) => {
-        seen = request;
+      runPipeline: async (request, options) => {
+        seenRequest = request;
+        seenOptions = options;
         return stubResult();
       },
     });
     await runCli(['idea'], t.io);
-    assert.deepEqual(seen, { prompt: 'idea', outDir: path.resolve(cwd, 'out') });
+    assert.deepEqual(seenRequest, { prompt: 'idea', outDir: path.resolve(cwd, 'out') });
+    assert.deepEqual(seenOptions, {});
+  });
+
+  it('passes overwrite: true when --force is set', async () => {
+    let seenOptions: unknown;
+    const t = fakeIo({
+      runPipeline: async (_request, options) => {
+        seenOptions = options;
+        return stubResult();
+      },
+    });
+    await runCli(['idea', '--force'], t.io);
+    assert.deepEqual(seenOptions, { overwrite: true });
   });
 
   it('reads the prompt from --prompt-file relative to cwd', async () => {
@@ -155,7 +209,7 @@ describe('runCli', () => {
     assert.deepEqual(!result.ok && result.error, { code: 'runtime_error', message: 'boom' });
   });
 
-  it('exits 1 when the pipeline returns failed', async () => {
+  it('exits 1 when the pipeline returns failed and includes validation in JSON', async () => {
     const t = fakeIo({
       runPipeline: async () =>
         stubResult({
@@ -163,6 +217,23 @@ describe('runCli', () => {
           message: 'Validation failed: step "build" exited 1.',
           stubStages: ['generate'],
           error: { stage: 'validate', message: 'Validation failed: step "build" exited 1.' },
+          validation: {
+            ok: false,
+            steps: [
+              {
+                id: 'build',
+                command: 'npm run build',
+                status: 'failed',
+                exitCode: 1,
+                timedOut: false,
+                durationMs: 1,
+                stdout: '',
+                stderr: 'boom',
+              },
+            ],
+            startedAt: '2026-01-01T00:00:00.000Z',
+            durationMs: 1,
+          },
         }),
     });
     assert.equal(await runCli(['idea', '--json'], t.io), EXIT_RUNTIME_ERROR);
@@ -170,6 +241,10 @@ describe('runCli', () => {
     assert.equal(result.ok, false);
     assert.equal(!result.ok && result.error.code, 'pipeline_failed');
     assert.equal(!result.ok && result.error.stage, 'validate');
+    assert.deepEqual(!result.ok && result.validation, {
+      ok: false,
+      steps: [{ id: 'build', status: 'failed', exitCode: 1 }],
+    });
   });
 
   it('exits 0 when the pipeline reports ok', async () => {

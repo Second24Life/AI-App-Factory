@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -70,7 +70,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(result.plan?.source, 'heuristic');
   });
 
-  it('returns a typed validate failure without writing output when steps fail', async () => {
+  it('returns a typed validate failure with plan and without writing output', async () => {
     const outDir = path.join(tempRoot, 'should-not-exist');
     // 1ms timeout makes `npm install` fail deterministically (even if `tsc` is on PATH).
     const result = await runPipeline(
@@ -82,9 +82,33 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(result.error?.stage, 'validate');
     assert.match(result.message, /Validation failed/);
     assert.equal(result.outDir, undefined);
+    assert.ok(result.plan);
     assert.ok(result.validation);
     assert.equal(result.validation?.ok, false);
     assert.deepEqual(result.stubStages, ['generate']);
+  });
+
+  it('refuses a non-empty outDir unless overwrite is set', async () => {
+    const outDir = path.join(tempRoot, 'occupied');
+    await mkdir(outDir, { recursive: true });
+    await writeFile(path.join(outDir, 'keep-me.txt'), 'existing\n', 'utf8');
+
+    const blocked = await runPipeline(
+      { prompt: 'Occupied out dir', outDir },
+      { validate: { steps: [], tempRoot } },
+    );
+    assert.equal(blocked.status, 'failed');
+    assert.equal(blocked.error?.stage, 'package');
+    assert.match(blocked.message, /Output directory is not empty/);
+    assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
+
+    const overwritten = await runPipeline(
+      { prompt: 'Occupied out dir', outDir },
+      { overwrite: true, validate: { steps: [], tempRoot } },
+    );
+    assert.equal(overwritten.status, 'stub');
+    assert.equal(overwritten.outDir, outDir);
+    await accessGenerated(outDir);
   });
 
   it('fails intake on empty prompt', async () => {
@@ -97,3 +121,8 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(STUB_GENERATOR_ID, 'stub');
   });
 });
+
+async function accessGenerated(outDir: string): Promise<void> {
+  await readFile(path.join(outDir, 'package.json'), 'utf8');
+  await readFile(path.join(outDir, 'src', 'index.ts'), 'utf8');
+}

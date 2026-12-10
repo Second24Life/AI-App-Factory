@@ -23,6 +23,11 @@ export interface PipelineOptions {
   generate?: GenerateOptions;
   /** Forwarded to the validator. */
   validate?: ValidateOptions;
+  /**
+   * Allow writing into a non-empty `outDir`. Default `false` — package fails if the
+   * directory already has entries.
+   */
+  overwrite?: boolean;
   signal?: AbortSignal;
 }
 

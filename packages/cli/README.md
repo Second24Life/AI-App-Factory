@@ -16,12 +16,14 @@ aaf --prompt-file <path> [options]
   -p, --prompt <text>        App description (alternative to the positional argument)
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory (default: ./out, resolved against the current dir)
+      --force                Overwrite a non-empty output directory (default: refuse)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show help
   -v, --version              Show version
 ```
 
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
+Without `--force`, packaging fails if `--out` already contains files.
 
 ### Exit codes
 
@@ -76,7 +78,15 @@ Success (including stub completion):
   "promptSource": "flag",
   "outDir": "C:\\work\\habit-tracker",
   "stages": ["intake", "plan", "generate", "validate", "package"],
-  "stubStages": ["generate"]
+  "stubStages": ["generate"],
+  "validation": {
+    "ok": true,
+    "steps": [
+      { "id": "install", "status": "passed", "exitCode": 0 },
+      { "id": "typecheck", "status": "passed", "exitCode": 0 },
+      { "id": "build", "status": "passed", "exitCode": 0 }
+    ]
+  }
 }
 ```
 
@@ -91,7 +101,9 @@ Failure (also printed to stdout, so `ConvertFrom-Json` always works with `--json
 ```
 
 `promptSource` is one of `flag`, `positional`, `file`. `error.code` is `usage_error`,
-`runtime_error`, or `pipeline_failed` (may include `stage`). The type is exported as `CliJsonResult`.
+`runtime_error`, or `pipeline_failed` (may include `stage`). When the pipeline ran validation,
+`validation: { ok, steps: [{ id, status, exitCode }] }` is present on both success and failure.
+The type is exported as `CliJsonResult`.
 
 ## Programmatic use
 

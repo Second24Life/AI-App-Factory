@@ -3,12 +3,12 @@ import { spawn, spawnSync } from 'node:child_process';
 const IS_WINDOWS = process.platform === 'win32';
 
 /**
- * Env keys forwarded to validation child processes. Keep this small so secrets and
- * parent npm workspace settings do not leak into generated-project builds.
+ * Env keys forwarded to validation child processes (canonical spellings).
+ * Matching is **case-insensitive**; the child's env keeps the parent's original key casing
+ * so Git Bash-style `COMSPEC` / `WINDIR` / `PROGRAMFILES` still pass through on Windows.
  */
 export const CHILD_ENV_ALLOWLIST = [
   'PATH',
-  'Path', // Windows sometimes uses this casing
   'HOME',
   'USER',
   'USERNAME',
@@ -20,7 +20,7 @@ export const CHILD_ENV_ALLOWLIST = [
   'TMP',
   'TMPDIR',
   'SystemRoot',
-  'SYSTEMROOT',
+  'SystemDrive',
   'windir',
   'ComSpec',
   'PATHEXT',
@@ -37,9 +37,18 @@ export const CHILD_ENV_ALLOWLIST = [
   'LANG',
   'LC_ALL',
   'LC_CTYPE',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'CI',
 ] as const;
 
-const ALLOWLIST_SET = new Set<string>(CHILD_ENV_ALLOWLIST);
+const ALLOWLIST_LOWER = new Set(CHILD_ENV_ALLOWLIST.map((key) => key.toLowerCase()));
 
 export interface RunCommandOptions {
   cwd: string;
@@ -65,7 +74,7 @@ export function childEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.Proces
   const env: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(source)) {
     if (value === undefined) continue;
-    if (!ALLOWLIST_SET.has(key)) continue;
+    if (!ALLOWLIST_LOWER.has(key.toLowerCase())) continue;
     env[key] = value;
   }
   return env;

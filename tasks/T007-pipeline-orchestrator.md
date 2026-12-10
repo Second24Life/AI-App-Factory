@@ -34,6 +34,6 @@ Merge (or land draft packages for) T001–T004 so imports resolve.
 ## Report
 
 - **PR:** https://github.com/Second24Life/AI-App-Factory/pull/9
-- **Summary:** Added `@aaf/pipeline` orchestrating intake → plan → generate → validate → package offline (heuristic planner, stub generator). Moved pipeline types out of CLI; CLI calls real `runPipeline` and exits `3` on stub stages. Restricted validator child env to an allowlist.
+- **Summary:** Added `@aaf/pipeline` orchestrating intake → plan → generate → validate → package offline (heuristic planner, stub generator). Moved pipeline types out of CLI; CLI calls real `runPipeline` and exits `3` on stub stages. Restricted validator child env to an allowlist (case-insensitive). Package refuses non-empty `outDir` unless `overwrite` / CLI `--force`. JSON summaries include compact `validation` steps. Catch-all errors use the current stage; failed validation returns `plan`.
 - **Blocked by:** none
-- **Notes for orchestrator:** Owner-approved CLI wiring + validator env allowlist included. Prototype stays on fake/stub LLM only (no provider). Follow-up: real generator + optional LLM behind a flag. Stack T008 on this branch.
+- **Notes for orchestrator:** Owner-approved CLI wiring + validator env allowlist included. Prototype stays on fake/stub LLM only (no provider). **Follow-up:** intake currently maps the whole prompt to `description`/`name` and does **not** extract features from free text — leave feature extraction for a later task. Also: real generator + optional LLM behind a flag. Stack T008 on this branch.

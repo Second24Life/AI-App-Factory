@@ -57,8 +57,9 @@ a code change to `src/steps.ts` (reviewed). Default steps: `install`, `typecheck
   duplicates are rejected with `InvalidTreeError` (nothing escapes the temp dir).
 - `npm install` runs with `--ignore-scripts`.
 - Child processes receive a **small env allowlist** only (`PATH`, `HOME`, `USERPROFILE`,
-  `TEMP`/`TMP`, `SystemRoot`, `APPDATA`, …) — see `CHILD_ENV_ALLOWLIST` / `childEnv()`.
-  Parent `npm_*`, secrets, and unrelated vars are not forwarded.
+  `TEMP`/`TMP`, `SystemRoot`, `APPDATA`, proxy/CA/`CI`, …) — see `CHILD_ENV_ALLOWLIST` /
+  `childEnv()`. Matching is case-insensitive (keeps original key casing) so Git Bash-style
+  `COMSPEC` / `WINDIR` still work. Parent `npm_*`, secrets, and unrelated vars are not forwarded.
 - Generated project scripts (`typecheck`, `build`, …) still run **on the host** with the
   factory's user permissions and network access. **Follow-up:** Docker/sandbox isolation.
 - Out of scope: repair loops.
