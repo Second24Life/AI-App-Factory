@@ -53,7 +53,7 @@ for capability features.
 
 ## Report
 
-- **PR:** (filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/16
 - **Summary:** Deterministic entity/feature codegen overlay for `node-api` and `vite-react`; auth stubs; feature TODOs; no pipeline/`run-pipeline.ts` edits.
 - **Blocked by:** none
 - **Notes for orchestrator:** Parallel T012 owns `out-dir` / heavy `run-pipeline` changes — this PR left pipeline sources untouched. «комментарии» still not an intake entity (catalog gap). «with users» alone does not enable auth.
