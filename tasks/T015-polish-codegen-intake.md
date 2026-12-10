@@ -50,7 +50,7 @@ Real LLM; Comment↔Post relations (`postId`); merging this PR.
 
 ## Report
 
-- **PR:** (filled after open)
-- **Summary:** …
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/18
+- **Summary:** Remote LoginPage tokens; dynamic sample create bodies; Comment slang + body defaults; shared list/post-negation.
 - **Blocked by:** none
-- **Notes for orchestrator:** Do not merge until CI green.
+- **Notes for orchestrator:** Do not merge until CI green. Local `npm ci && npm run ci && npm run test:e2e` passed.
