@@ -61,7 +61,7 @@ Entity/route codegen (T013); editing `tasks/README.md` (T012 owns the board); re
 
 ## Report
 
-- **PR:** (pending — filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/15
 - **Summary:** Template-backed `generate` for `node-api` / `vite-react`; stub fallback retained; CLI exit `0` on template success, `3` only for stub stages.
 - **Blocked by:** none
 - **Notes for orchestrator:** Do not edit `tasks/README.md` in this PR — T012 adds the T011 row. Suggested next: T013 entity/route codegen into the generated tree.
