@@ -6,9 +6,12 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { promisify } from 'node:util';
 
+import { childEnv } from '@aaf/validator';
+
 import { templatesRoot } from './helpers.js';
 
 const execFileAsync = promisify(execFile);
+const IS_WINDOWS = process.platform === 'win32';
 
 const PLACEHOLDERS = {
   appName: 'e2e-smoke-app',
@@ -121,11 +124,14 @@ function isTextFile(rel: string): boolean {
 
 async function runNpm(cwd: string, args: string[]): Promise<void> {
   try {
-    await execFileAsync('npm', args, {
+    // On Windows `npm` is `npm.cmd` and needs a shell; without it execFile hits ENOENT/EINVAL.
+    await execFileAsync(IS_WINDOWS ? 'npm.cmd' : 'npm', args, {
       cwd,
       timeout: 240_000,
       maxBuffer: 4 * 1024 * 1024,
       env: childEnv(),
+      shell: IS_WINDOWS,
+      windowsHide: true,
     });
   } catch (error) {
     const failed = error as { stdout?: string; stderr?: string; message?: string };
@@ -133,26 +139,4 @@ async function runNpm(cwd: string, args: string[]): Promise<void> {
       `npm ${args.join(' ')} failed in ${cwd}: ${failed.stderr ?? failed.stdout ?? failed.message}`,
     );
   }
-}
-
-function childEnv(): NodeJS.ProcessEnv {
-  const keys = [
-    'PATH',
-    'HOME',
-    'USERPROFILE',
-    'TEMP',
-    'TMP',
-    'TMPDIR',
-    'SystemRoot',
-    'APPDATA',
-    'LOCALAPPDATA',
-    'ComSpec',
-    'PATHEXT',
-  ] as const;
-  const env: NodeJS.ProcessEnv = {};
-  for (const key of keys) {
-    const value = process.env[key];
-    if (value !== undefined) env[key] = value;
-  }
-  return env;
 }

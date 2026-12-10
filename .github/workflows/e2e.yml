@@ -6,6 +6,9 @@ on:
     # Nightly at 04:17 UTC — intentionally not on pull_request (must not block PR CI).
     - cron: '17 4 * * *'
 
+permissions:
+  contents: read
+
 jobs:
   e2e:
     runs-on: ubuntu-latest

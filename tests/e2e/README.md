@@ -11,7 +11,8 @@ Run them locally or via the optional nightly / manual workflow.
 | Templates | `templates.test.ts` | Copy `templates/*`, substitute `{{placeholders}}`, `npm install` + `typecheck` + `build` |
 
 Intake still does **not** extract features from free text, so the smoke test does not
-require plan entities/routes — only that the stub tree was packaged and validation passed.
+require plan entities/routes — only that the stub tree was packaged and that the
+`--json` `validation` summary is present with every step `passed`.
 
 ### Skip / fail behavior (CLI smoke)
 

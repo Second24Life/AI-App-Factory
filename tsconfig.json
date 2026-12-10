@@ -15,6 +15,6 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts", "packages/*/src/**/*.ts"],
+  "include": ["src/**/*.ts", "packages/*/src/**/*.ts", "tests/**/*.ts"],
   "exclude": ["node_modules", "dist", "templates", "aaf-worktrees"]
 }

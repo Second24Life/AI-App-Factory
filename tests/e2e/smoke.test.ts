@@ -79,13 +79,12 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     }
 
     // Intake does not extract features yet — do not require entities/routes in the plan.
-    // Assert only the stub project tree + that validation ran successfully when reported.
-    if (result.validation !== undefined) {
-      assert.equal(result.validation.ok, true);
-      assert.ok(result.validation.steps.length > 0);
-      for (const step of result.validation.steps) {
-        assert.equal(step.status, 'passed', `step ${step.id} should pass`);
-      }
+    // CLI --json always includes validation after a completed pipeline run.
+    assert.ok(result.validation, 'CLI --json must include a validation summary');
+    assert.equal(result.validation.ok, true);
+    assert.ok(result.validation.steps.length > 0);
+    for (const step of result.validation.steps) {
+      assert.equal(step.status, 'passed', `step ${step.id} should pass`);
     }
 
     await access(path.join(outDir, 'package.json'));
