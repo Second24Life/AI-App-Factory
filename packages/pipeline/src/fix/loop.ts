@@ -1,8 +1,9 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 import {
   resolveProjectSteps,
+  safeRelativePath,
   validateProject as defaultValidateProject,
   type ValidateProjectOptions,
   type ValidationReport,
@@ -22,11 +23,14 @@ import {
   type FixLoopReport,
 } from './types.js';
 
+type SnapshotEntry =
+  { path: string; content: string; created: false } | { path: string; created: true };
+
 /**
  * Validate `projectDir`; on failure ask the fixer for a patch, apply it, and re-validate.
  * Allows up to `maxIterations` patches and always re-validates after a patch
  * (up to N patches and N+1 validations). Rolls back a patch that reduces the number of
- * passing steps.
+ * passing steps (deletes files the patch created).
  *
  * Inside the loop, dependency install always uses `npm install` (never `npm ci`).
  */
@@ -93,7 +97,7 @@ export async function runValidateFixLoop(
     const afterPassed = countPassed(after);
 
     if (afterPassed < beforePassed) {
-      await apply(projectDir, snapshot);
+      await restoreSnapshot(projectDir, snapshot, apply);
       record.fix = {
         applied: false,
         fixerId: fixer.id,
@@ -110,7 +114,6 @@ export async function runValidateFixLoop(
       reason: patch.reason,
       files: patch.files.map((file) => file.path),
     };
-    // Next loop iteration records this post-patch validation (N patches → N+1 validates).
     validation = after;
   }
 
@@ -157,11 +160,34 @@ function countPassed(report: ValidationReport): number {
 function snapshotPatchedFiles(
   files: ReadonlyMap<string, string>,
   patches: readonly FilePatch[],
-): FilePatch[] {
-  return patches.map((patch) => ({
-    path: patch.path,
-    content: files.get(patch.path.replaceAll('\\', '/')) ?? '',
-  }));
+): SnapshotEntry[] {
+  return patches.map((patch) => {
+    const key = patch.path.replaceAll('\\', '/');
+    const existing = files.get(key);
+    if (existing === undefined) {
+      return { path: patch.path, created: true };
+    }
+    return { path: patch.path, content: existing, created: false };
+  });
+}
+
+async function restoreSnapshot(
+  projectDir: string,
+  snapshot: readonly SnapshotEntry[],
+  apply: (dir: string, files: readonly FilePatch[]) => Promise<void> | void,
+): Promise<void> {
+  const restores: FilePatch[] = [];
+  for (const entry of snapshot) {
+    if (entry.created) {
+      const rel = safeRelativePath(entry.path);
+      await rm(path.join(projectDir, ...rel.split('/')), { force: true });
+    } else {
+      restores.push({ path: entry.path, content: entry.content });
+    }
+  }
+  if (restores.length > 0) {
+    await apply(projectDir, restores);
+  }
 }
 
 async function readManifest(

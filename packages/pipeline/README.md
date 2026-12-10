@@ -10,7 +10,7 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (template copy + placeholder substitution; emits `plan-manifest.json`).
 4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator` (allowlisted env + commands). Broken trees are not packaged.
 5. **Package** — atomically write the tree to `request.outDir` and add ownership marker `.aaf-output.json`.
-6. **On-disk fix loop** (optional) — when `validateAndFix` / CLI `--validate` is set: re-validate **in `outDir`** with a deterministic fixer (max N patches). May leave `node_modules` / `dist` / `package-lock.json` in `--out`.
+6. **Fix loop** (optional) — when `validateAndFix` / CLI `--validate` is set: replace plain temp validation with a validate→fix loop on a temp copy; package the **fixed** tree only if green (no double install; install artifacts stay in temp).
 
 Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`:
 
@@ -21,13 +21,13 @@ Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`
 - filesystem root / UNC root, home, cwd, factory repo root, their ancestors, and paths inside the factory `.git` → refuse (realpath-aware; win32 case-insensitive)
 
 ```
-prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► [Fix loop]* ──► outDir
-                 │                 │         │            │
+prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate[/Fix] ──► Package ──► outDir
+                 │                 │         │              │
            features/template  (optional llm) templates/<id>  temp dir
 ```
 
-Temp validation always runs before package. Pass CLI `--validate` / `options.validateAndFix`
-for the optional on-disk fix loop after packaging.
+Default: plain temp validation before package. With CLI `--validate` / `options.validateAndFix`,
+the fix loop runs on the temp copy instead; `outDir` is written only when green.
 
 ## Status values
 
@@ -68,7 +68,7 @@ await runPipeline(
 - `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId`, `forceStub`). When `templateRoot` is omitted, the pipeline resolves the repo `templates/` folder.
 - `validate` — forwarded to pre-package `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build`.
-- `validateAndFix` — `true` or `{ maxIterations?, fixer?, validate? }`. After packaging, runs on-disk `validateProject` + `Fixer` loop (uses `npm install`, not `ci`). Default fixer is deterministic / stub-only.
+- `validateAndFix` — `true` or `{ maxIterations?, fixer?, validate? }`. Runs fix loop on a temp tree copy instead of plain validate; packages fixed sources only if green (`npm install`, not `ci`). Default fixer is deterministic / stub-only.
 - `overwrite` — allow replacing a non-empty `outDir` **owned by aaf** (has `.aaf-output.json`, and no `.git`). Default: refuse early. Package writes to a sibling temp dir then renames into place (rollback on failure).
 - `outDir` — optional `OutDirOptions` (cwd/home/repoRoot/realpath/path/platform) for tests and custom safety roots.
 - `signal` — abort signal for the planner LLM path.
@@ -82,11 +82,12 @@ interface Fixer {
 }
 ```
 
-Prototype: `DeterministicFixer` (TS6133 unused binding, missing import rewrite to a unique
-generated module, missing `package.json` script). A real LLM fixer can plug in later behind
-a provider flag (`fake` / `anthropic` / openai-compatible) — not implemented here.
+Prototype: `DeterministicFixer` (missing import rewrite to a unique generated module keeping
+the original extension; missing `package.json` script). A real LLM fixer can plug in later
+behind a provider flag (`fake` / `anthropic` / openai-compatible) — not implemented here.
 
-The fixer only writes inside `outDir` (safe relative paths + realpath checks).
+Patches apply only under the temp work dir (safe relative paths, symlink refusal, denied
+`.git` / `node_modules` / `.aaf-output.json`, case-insensitive).
 
 ### Ownership marker
 

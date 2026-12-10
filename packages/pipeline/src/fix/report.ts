@@ -52,6 +52,7 @@ export function toFixLoopJson(report: FixLoopReport): Record<string, unknown> {
                 command: step.command,
                 ...(step.error !== undefined ? { error: step.error } : {}),
                 stderrTail: trimTail(step.stderr, STDERR_TAIL),
+                stdoutTail: trimTail(step.stdout, STDERR_TAIL),
               }
             : {}),
           ...(step.diagnostics !== undefined && step.diagnostics.length > 0

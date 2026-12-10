@@ -46,6 +46,7 @@ export {
   formatFixLoopSummary,
   runValidateFixLoop,
   toFixLoopJson,
+  validateAndFixTree,
 } from './fix/index.js';
 export type {
   FilePatch,
@@ -57,6 +58,8 @@ export type {
   FixLoopReport,
   FixPatch,
   ProjectFiles,
+  ValidateFixTreeOptions,
+  ValidateFixTreeResult,
 } from './fix/index.js';
 export type {
   PipelineOptions,

@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 
 import type { StepResult, ValidationReport } from '@aaf/validator';
 
+import { applyPatch } from './apply-patch.js';
 import { runValidateFixLoop } from './loop.js';
 import type { FilePatch, Fixer, FixPatch } from './types.js';
 
@@ -236,5 +240,57 @@ describe('runValidateFixLoop', () => {
     assert.equal((seen[0] as { planSlug: string }).planSlug, 'app');
     assert.deepEqual((seen[0] as { manifest: unknown }).manifest, { templateId: 'node-api' });
     assert.equal((seen[1] as { previous: number }).previous, 1);
+  });
+
+  it('deletes files created by a rolled-back patch', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'aaf-loop-rollback-'));
+    try {
+      await mkdir(path.join(dir, 'src'), { recursive: true });
+      await writeFile(path.join(dir, 'src', 'keep.ts'), 'export const keep = 1;\n', 'utf8');
+
+      let validateCalls = 0;
+      const fixer: Fixer = {
+        id: 'fake',
+        fix(): FixPatch {
+          return {
+            reason: 'create then worsen',
+            files: [{ path: 'src/new.ts', content: 'export const created = 1;\n' }],
+          };
+        },
+      };
+
+      const result = await runValidateFixLoop(dir, {
+        maxIterations: 1,
+        fixer,
+        validateProject: async () => {
+          validateCalls += 1;
+          if (validateCalls === 1) {
+            // Two steps: install passed, typecheck failed → 1 passed.
+            return report(false, [
+              step({ id: 'install', status: 'passed' }),
+              step({ id: 'typecheck', status: 'failed' }),
+            ]);
+          }
+          // After patch: fewer passing steps → triggers rollback.
+          return report(false, [
+            step({ id: 'install', status: 'failed' }),
+            step({ id: 'typecheck', status: 'failed' }),
+          ]);
+        },
+        readProjectFiles: async () =>
+          new Map([['src/keep.ts', await readFile(path.join(dir, 'src', 'keep.ts'), 'utf8')]]),
+        applyPatch,
+      });
+
+      assert.equal(result.ok, false);
+      assert.equal(result.iterations[0]?.fix?.rolledBack, true);
+      assert.equal(
+        await readFile(path.join(dir, 'src', 'keep.ts'), 'utf8'),
+        'export const keep = 1;\n',
+      );
+      await assert.rejects(() => access(path.join(dir, 'src', 'new.ts')), { code: 'ENOENT' });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

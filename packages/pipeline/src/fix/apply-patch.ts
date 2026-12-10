@@ -6,6 +6,7 @@ import { safeRelativePath } from '@aaf/validator';
 
 import type { FilePatch } from './types.js';
 
+/** Compared case-insensitively (macOS / Windows). */
 const DENIED_ROOTS = new Set(['.git', 'node_modules']);
 const DENIED_FILES = new Set(['.aaf-output.json']);
 
@@ -29,10 +30,15 @@ export async function applyPatch(projectDir: string, files: readonly FilePatch[]
 export function assertAllowedRelativePath(rel: string): void {
   const normalized = rel.replaceAll('\\', '/');
   const segments = normalized.split('/');
-  if (DENIED_FILES.has(segments[segments.length - 1] ?? '')) {
+  const base = (segments[segments.length - 1] ?? '').toLowerCase();
+  if ([...DENIED_FILES].some((name) => name.toLowerCase() === base)) {
     throw new Error(`Refusing to write denied path: ${normalized}`);
   }
-  if (segments.some((segment) => DENIED_ROOTS.has(segment))) {
+  if (
+    segments.some((segment) =>
+      [...DENIED_ROOTS].some((name) => name.toLowerCase() === segment.toLowerCase()),
+    )
+  ) {
     throw new Error(`Refusing to write denied path: ${normalized}`);
   }
 }

@@ -60,7 +60,7 @@ describe('runCli', () => {
     assert.match(t.stdout(), /--force/);
     assert.match(t.stdout(), /--validate/);
     assert.match(t.stdout(), /--max-fix-iterations/);
-    assert.match(t.stdout(), /temp dir/);
+    assert.match(t.stdout(), /temp copy/);
     assert.match(t.stdout(), /3 {2}stub fallback/);
     assert.match(t.stdout(), /warnings/);
   });

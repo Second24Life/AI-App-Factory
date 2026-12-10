@@ -239,7 +239,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.match(readme, /GET \/api\/todos/);
   });
 
-  it('--validate: generates node-api and expects a green on-disk fix-loop report', async (t) => {
+  it('--validate: generates node-api with green fix-loop then packages', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
       return;
@@ -276,7 +276,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     await access(path.join(outDir, 'src', 'server.ts'));
   });
 
-  it('--validate: generates vite-react and expects a green on-disk fix-loop report', async (t) => {
+  it('--validate: generates vite-react with green fix-loop then packages', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
       return;

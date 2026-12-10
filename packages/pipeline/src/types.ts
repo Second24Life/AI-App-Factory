@@ -47,8 +47,9 @@ export interface PipelineOptions {
    */
   validate?: ValidateOptions;
   /**
-   * When true or an options object, after packaging run an on-disk validate → fix loop
-   * on `outDir` (CLI `--validate`). Default temp validation still runs before package.
+   * When true or an options object, run the validate→fix loop on a temp copy of the
+   * generated tree **instead of** plain temp validation (CLI `--validate`). Packages the
+   * fixed tree only if the loop ends green. Default (omitted): plain temp validate, no fix.
    */
   validateAndFix?: boolean | ValidateAndFixOptions;
   /**
@@ -82,9 +83,9 @@ export interface PipelineResult {
   plan?: AppPlan;
   /** Intake extraction (features, template, entities) when intake succeeded. */
   extraction?: FeatureExtraction;
-  /** Pre-package temp validation (always when validate ran); last on-disk report when fix loop ran. */
+  /** Temp validation report (plain validate, or last fix-loop iteration when `--validate`). */
   validation?: ValidationReport;
-  /** On-disk validate→fix iteration report when `--validate` / `validateAndFix` ran. */
+  /** Validate→fix iteration report when `--validate` / `validateAndFix` ran (temp copy). */
   fixLoop?: FixLoopReport;
   /** `GeneratedTree.meta.generator` (`template` or `stub`) when generate ran. */
   generator?: string;

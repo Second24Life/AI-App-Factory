@@ -63,6 +63,12 @@ describe('applyPatch', () => {
     assert.throws(() => assertAllowedRelativePath('.aaf-output.json'));
   });
 
+  it('compares denied path names case-insensitively', () => {
+    assert.throws(() => assertAllowedRelativePath('Node_Modules/x.js'));
+    assert.throws(() => assertAllowedRelativePath('.GIT/config'));
+    assert.throws(() => assertAllowedRelativePath('.AaF-Output.json'));
+  });
+
   it('refuses denied project paths', async () => {
     const dir = path.join(tempRoot, 'denied');
     await mkdir(dir, { recursive: true });
@@ -76,6 +82,10 @@ describe('applyPatch', () => {
     );
     await assert.rejects(
       () => applyPatch(dir, [{ path: '.git/HEAD', content: 'x\n' }]),
+      /denied path/i,
+    );
+    await assert.rejects(
+      () => applyPatch(dir, [{ path: 'Node_Modules/x.js', content: 'x\n' }]),
       /denied path/i,
     );
   });
