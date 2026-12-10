@@ -1,14 +1,21 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 
+import {
+  runPipeline as defaultRunPipeline,
+  type PipelineResult,
+  type RunPipeline,
+} from '@aaf/pipeline';
+
 import { parseCliArgs, type PromptSource } from './args.js';
 import { helpText } from './help.js';
-import { runPipelineStub, type PipelineResult, type RunPipeline } from './pipeline-stub.js';
 import { CLI_NAME, CLI_VERSION } from './version.js';
 
 export const EXIT_OK = 0;
 export const EXIT_RUNTIME_ERROR = 1;
 export const EXIT_USAGE_ERROR = 2;
+/** Pipeline finished, but one or more stages are still stubs / not fully implemented. */
+export const EXIT_STUB = 3;
 
 export interface CliIo {
   stdout: (text: string) => void;
@@ -18,22 +25,39 @@ export interface CliIo {
   runPipeline: RunPipeline;
 }
 
+/** Compact validation summary embedded in `--json` output. */
+export interface CliValidationSummary {
+  ok: boolean;
+  steps: Array<{
+    id: string;
+    status: string;
+    exitCode: number | null;
+  }>;
+}
+
 /** JSON summary printed with `--json`. Stable contract for scripts and the API layer. */
 export type CliJsonResult =
   | {
       ok: true;
       version: string;
-      status: PipelineResult['status'];
+      status: Exclude<PipelineResult['status'], 'failed'>;
       message: string;
       prompt: string;
       promptSource: PromptSource['kind'];
       outDir: string;
       stages: PipelineResult['stages'];
+      stubStages: PipelineResult['stubStages'];
+      validation?: CliValidationSummary;
     }
   | {
       ok: false;
       version: string;
-      error: { code: 'usage_error' | 'runtime_error'; message: string };
+      error: {
+        code: 'usage_error' | 'runtime_error' | 'pipeline_failed';
+        message: string;
+        stage?: PipelineResult['stages'][number];
+      };
+      validation?: CliValidationSummary;
     };
 
 export function defaultIo(): CliIo {
@@ -42,7 +66,7 @@ export function defaultIo(): CliIo {
     stderr: (text) => process.stderr.write(text),
     cwd: process.cwd(),
     readTextFile: (filePath) => readFile(filePath, 'utf8'),
-    runPipeline: runPipelineStub,
+    runPipeline: defaultRunPipeline,
   };
 }
 
@@ -75,12 +99,25 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
 
   let result: PipelineResult;
   try {
-    result = await io.runPipeline({ prompt, outDir });
+    result = await io.runPipeline({ prompt, outDir }, args.force ? { overwrite: true } : {});
   } catch (error) {
     return fail(io, args.json, 'runtime_error', errorMessage(error), EXIT_RUNTIME_ERROR);
   }
 
+  if (result.status === 'failed') {
+    return fail(
+      io,
+      args.json,
+      'pipeline_failed',
+      result.error?.message ?? result.message,
+      EXIT_RUNTIME_ERROR,
+      result.error?.stage,
+      toValidationSummary(result),
+    );
+  }
+
   if (args.json) {
+    const validation = toValidationSummary(result);
     const summary: CliJsonResult = {
       ok: true,
       version: CLI_VERSION,
@@ -90,20 +127,25 @@ export async function runCli(argv: readonly string[], io: CliIo = defaultIo()): 
       promptSource: args.prompt.kind,
       outDir,
       stages: result.stages,
+      stubStages: result.stubStages,
+      ...(validation !== undefined ? { validation } : {}),
     };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
+    const stubNote =
+      result.stubStages.length > 0 ? `\n  stubs:   ${result.stubStages.join(', ')}` : '';
     io.stdout(
       [
         `${CLI_NAME}: ${result.message}`,
         `  prompt:  ${truncate(prompt, 80)}`,
         `  out:     ${outDir}`,
-        `  stages:  ${result.stages.join(' -> ')}`,
+        `  stages:  ${result.stages.join(' -> ')}${stubNote}`,
         '',
       ].join('\n'),
     );
   }
-  return EXIT_OK;
+
+  return result.status === 'stub' ? EXIT_STUB : EXIT_OK;
 }
 
 async function resolvePrompt(source: PromptSource, io: CliIo): Promise<string> {
@@ -116,19 +158,43 @@ async function resolvePrompt(source: PromptSource, io: CliIo): Promise<string> {
   }
 }
 
+function toValidationSummary(result: PipelineResult): CliValidationSummary | undefined {
+  if (result.validation === undefined) return undefined;
+  return {
+    ok: result.validation.ok,
+    steps: result.validation.steps.map((step) => ({
+      id: step.id,
+      status: step.status,
+      exitCode: step.exitCode,
+    })),
+  };
+}
+
 function fail(
   io: CliIo,
   json: boolean,
-  code: 'usage_error' | 'runtime_error',
+  code: 'usage_error' | 'runtime_error' | 'pipeline_failed',
   message: string,
   exitCode: number,
+  stage?: PipelineResult['stages'][number],
+  validation?: CliValidationSummary,
 ): number {
   if (json) {
-    const summary: CliJsonResult = { ok: false, version: CLI_VERSION, error: { code, message } };
+    const summary: CliJsonResult = {
+      ok: false,
+      version: CLI_VERSION,
+      error: {
+        code,
+        message,
+        ...(stage !== undefined ? { stage } : {}),
+      },
+      ...(validation !== undefined ? { validation } : {}),
+    };
     io.stdout(`${JSON.stringify(summary, null, 2)}\n`);
   } else {
     const hint = code === 'usage_error' ? `\nRun "${CLI_NAME} --help" for usage.` : '';
-    io.stderr(`${CLI_NAME}: ${message}${hint}\n`);
+    const stagePrefix = stage !== undefined ? `[${stage}] ` : '';
+    io.stderr(`${CLI_NAME}: ${stagePrefix}${message}${hint}\n`);
   }
   return exitCode;
 }

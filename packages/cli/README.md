@@ -1,10 +1,10 @@
 # @aaf/cli
 
 Command-line entry point (`aaf`) for AI App Factory. It accepts an app description, resolves the
-output directory, and hands a `PipelineRequest` to the pipeline.
+output directory, and calls `@aaf/pipeline` `runPipeline`.
 
-> **Status:** scaffold. The pipeline is a local stub (`src/pipeline-stub.ts`) that reports
-> `not_implemented` and writes nothing. It will be replaced by `packages/pipeline` (T007).
+> **Status:** wired to the real orchestrator. Generation still uses the stub generator, so a
+> successful run exits with code **3** (`EXIT_STUB`) until a full template-backed generator lands.
 
 ## Usage
 
@@ -16,20 +16,23 @@ aaf --prompt-file <path> [options]
   -p, --prompt <text>        App description (alternative to the positional argument)
   -f, --prompt-file <path>   Read the app description from a UTF-8 text file
   -o, --out <dir>            Output directory (default: ./out, resolved against the current dir)
+      --force                Overwrite a non-empty output directory (default: refuse)
       --json                 Print a machine-readable JSON summary to stdout
   -h, --help                 Show help
   -v, --version              Show version
 ```
 
 Exactly one description source is allowed (positional, `--prompt`, or `--prompt-file`).
+Without `--force`, packaging fails if `--out` already contains files.
 
 ### Exit codes
 
 | Code | Meaning |
 |------|---------|
-| `0` | Request accepted (currently: stub ran, nothing generated) |
-| `1` | Runtime error — prompt file unreadable, pipeline threw |
+| `0` | Pipeline completed with a fully implemented generator |
+| `1` | Runtime / pipeline failure — prompt file unreadable, stage error, validation failed |
 | `2` | Usage error — missing/conflicting/unknown arguments, empty prompt |
+| `3` | Pipeline completed, but a stage is still a stub (currently: `generate`) |
 
 ## Windows PowerShell examples
 
@@ -39,7 +42,7 @@ From the repo root, after `npm install`:
 # Help
 npx aaf --help
 
-# Positional description
+# Positional description (expect exit 3 while generation is stubbed)
 npx aaf "A todo list API with users and tags"
 
 # Flag + custom output dir + JSON summary
@@ -51,8 +54,8 @@ npx aaf --prompt-file .\idea.txt --json
 
 # Parse the JSON summary and check the exit code
 $result = npx aaf --prompt "A notes app" --json | ConvertFrom-Json
-$result.status       # not_implemented
-$LASTEXITCODE        # 0
+$result.status       # stub
+$LASTEXITCODE        # 3
 
 # Without npx
 node .\packages\cli\bin\aaf.js --help
@@ -63,18 +66,27 @@ Bash equivalent: `npx aaf --prompt "A habit tracker" --out ./habit-tracker --jso
 
 ## JSON summary (`--json`)
 
-Success:
+Success (including stub completion):
 
 ```json
 {
   "ok": true,
   "version": "0.0.1",
-  "status": "not_implemented",
-  "message": "Pipeline is not implemented yet; no files were generated.",
+  "status": "stub",
+  "message": "Pipeline completed with stub stages; output was written but generation is not fully implemented.",
   "prompt": "A habit tracker",
   "promptSource": "flag",
   "outDir": "C:\\work\\habit-tracker",
-  "stages": ["intake", "plan", "generate", "validate", "package"]
+  "stages": ["intake", "plan", "generate", "validate", "package"],
+  "stubStages": ["generate"],
+  "validation": {
+    "ok": true,
+    "steps": [
+      { "id": "install", "status": "passed", "exitCode": 0 },
+      { "id": "typecheck", "status": "passed", "exitCode": 0 },
+      { "id": "build", "status": "passed", "exitCode": 0 }
+    ]
+  }
 }
 ```
 
@@ -88,17 +100,20 @@ Failure (also printed to stdout, so `ConvertFrom-Json` always works with `--json
 }
 ```
 
-`promptSource` is one of `flag`, `positional`, `file`. `error.code` is `usage_error` or
-`runtime_error`. The type is exported as `CliJsonResult`.
+`promptSource` is one of `flag`, `positional`, `file`. `error.code` is `usage_error`,
+`runtime_error`, or `pipeline_failed` (may include `stage`). When the pipeline ran validation,
+`validation: { ok, steps: [{ id, status, exitCode }] }` is present on both success and failure.
+The type is exported as `CliJsonResult`.
 
 ## Programmatic use
 
 ```ts
-import { runCli, defaultIo } from '@aaf/cli';
+import { runCli, defaultIo, EXIT_STUB } from '@aaf/cli';
+import { runPipeline } from '@aaf/pipeline';
 
 const exitCode = await runCli(['--prompt', 'A blog', '--json'], {
   ...defaultIo(),
-  runPipeline: myPipeline, // inject the real pipeline later
+  runPipeline, // defaultIo already uses the real pipeline
 });
 ```
 
@@ -109,8 +124,9 @@ const exitCode = await runCli(['--prompt', 'A blog', '--json'], {
 | `bin/aaf.js` | Launcher; registers `tsx` and runs `src/main.ts` (no build step yet) |
 | `src/args.ts` | `parseCliArgs` — argv → `ParsedArgs` (never throws) |
 | `src/run.ts` | `runCli` — orchestrates parsing, prompt resolution, pipeline call, output, exit code |
-| `src/pipeline-stub.ts` | `PipelineRequest` / `PipelineResult` / `RunPipeline` contract + stub |
 | `src/help.ts` | Help text |
+
+Pipeline types and `runPipeline` live in `@aaf/pipeline` and are re-exported from this package.
 
 ## Development
 

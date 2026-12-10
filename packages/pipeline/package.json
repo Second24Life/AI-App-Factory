@@ -1,0 +1,22 @@
+{
+  "name": "@aaf/pipeline",
+  "version": "0.0.1",
+  "private": true,
+  "description": "AI App Factory pipeline: Spec Intake → Planner → Generate → Validate → Package",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@aaf/core": "0.0.1",
+    "@aaf/generator": "0.0.1",
+    "@aaf/validator": "0.0.1"
+  }
+}

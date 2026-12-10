@@ -2,6 +2,54 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const IS_WINDOWS = process.platform === 'win32';
 
+/**
+ * Env keys forwarded to validation child processes (canonical spellings).
+ * Matching is **case-insensitive**; the child's env keeps the parent's original key casing
+ * so Git Bash-style `COMSPEC` / `WINDIR` / `PROGRAMFILES` still pass through on Windows.
+ */
+export const CHILD_ENV_ALLOWLIST = [
+  'PATH',
+  'HOME',
+  'USER',
+  'USERNAME',
+  'LOGNAME',
+  'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'SystemRoot',
+  'SystemDrive',
+  'windir',
+  'ComSpec',
+  'PATHEXT',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'ProgramData',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
+  'ProgramW6432',
+  'NUMBER_OF_PROCESSORS',
+  'PROCESSOR_ARCHITECTURE',
+  'OS',
+  'TERM',
+  'LANG',
+  'LC_ALL',
+  'LC_CTYPE',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+  'NODE_EXTRA_CA_CERTS',
+  'SSL_CERT_FILE',
+  'CI',
+] as const;
+
+const ALLOWLIST_LOWER = new Set(CHILD_ENV_ALLOWLIST.map((key) => key.toLowerCase()));
+
 export interface RunCommandOptions {
   cwd: string;
   timeoutMs: number;
@@ -18,15 +66,15 @@ export interface RunCommandResult {
 }
 
 /**
- * Env for child processes: the parent env without `npm_*` / `INIT_CWD`, which npm sets
- * when the factory itself runs under `npm run` and which would otherwise leak workspace
- * and config settings into the generated project's npm.
+ * Env for child processes: only an allowlisted subset of the parent env.
+ * Intentionally drops `npm_*`, `INIT_CWD`, cloud credentials, and anything else
+ * not required to run `npm` / `tsc` for the generated project.
  */
-export function childEnv(): NodeJS.ProcessEnv {
+export function childEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    const lower = key.toLowerCase();
-    if (lower.startsWith('npm_') || lower === 'init_cwd') continue;
+  for (const [key, value] of Object.entries(source)) {
+    if (value === undefined) continue;
+    if (!ALLOWLIST_LOWER.has(key.toLowerCase())) continue;
     env[key] = value;
   }
   return env;
