@@ -9,7 +9,15 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected). Intake attaches `templateId` (`node-api` | `vite-react`).
 3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (template copy + placeholder substitution; emits `plan-manifest.json`).
 4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator` (allowlisted env + commands).
-5. **Package** — write the tree to `request.outDir`.
+5. **Package** — atomically write the tree to `request.outDir` and add ownership marker `.aaf-output.json`.
+
+Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`:
+
+- non-empty without `overwrite` → error
+- non-empty with `overwrite` but **no** `.aaf-output.json` → refuse (not an aaf output)
+- contains `.git` → refuse (even with a marker; remove `.git` or choose another `--out`)
+- `outDir` is a symlink, or resolves into `$HOME` via a symlink from outside home → refuse
+- filesystem root / UNC root, home, cwd, factory repo root, their ancestors, and paths inside the factory `.git` → refuse (realpath-aware; win32 case-insensitive)
 
 ```
 prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
@@ -50,8 +58,20 @@ if (result.status === 'failed') {
 - `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId`, `forceStub`). When `templateRoot` is omitted, the pipeline resolves the repo `templates/` folder.
 - `validate` — forwarded to `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build` (npm install runs inside the validation temp dir with the env allowlist).
-- `overwrite` — allow writing into a non-empty `outDir` (default: refuse with a `package` stage error).
+- `overwrite` — allow replacing a non-empty `outDir` **owned by aaf** (has `.aaf-output.json`, and no `.git`). Default: refuse early. Package writes to a sibling temp dir then renames into place (rollback on failure).
+- `outDir` — optional `OutDirOptions` (cwd/home/repoRoot/realpath/path/platform) for tests and custom safety roots.
 - `signal` — abort signal for the planner LLM path.
+
+### Ownership marker
+
+Successful packaging always writes `.aaf-output.json` into `outDir`:
+
+```json
+{ "generator": "aaf", "version": "0.0.1", "createdAt": "2026-12-10T00:00:00.000Z" }
+```
+
+`--force` / `overwrite` will not delete an unmarked directory, and will not clear a directory
+that contains `.git` (even with a marker); remove `.git` / the dir manually or choose another `--out`.
 
 Successful results include `extraction` (template, features, entities, `source`, warnings) alongside `plan`.
 CLI `--json` `entities` always come from `plan.entities` (planner output), not a mix of intake hints.
