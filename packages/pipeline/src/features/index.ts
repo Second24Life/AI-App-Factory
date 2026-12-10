@@ -2,10 +2,14 @@ export {
   ENTITY_RULES,
   FEATURE_RULES,
   TEMPLATE_IDS,
+  patternRe,
+  patternRuCase,
   uWord,
   type CapabilityEffect,
+  type CatalogPattern,
   type EntityRule,
   type FeatureRule,
+  type RuMorphCase,
   type TemplateId,
 } from './catalog.js';
 export { createFeatureExtractor } from './create-extractor.js';

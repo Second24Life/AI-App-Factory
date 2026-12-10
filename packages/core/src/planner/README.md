@@ -26,6 +26,9 @@ a `User` entity; otherwise leading verbs (`manage`, `add`, `track`, …) and sto
 stripped and the remaining noun phrase (up to `and`/`with`/`for`/…) becomes a CRUD entity
 (`"Manage todos"` → `Todo`). No noun left → `feature` module. Fully deterministic; no I/O.
 
+CRUD field defaults are `id`, `title`, `createdAt`, `updatedAt`. **Comment** is the exception:
+it gets `body` (string) instead of `title` so generated APIs/UI match comment semantics.
+
 ## `LlmPort`
 
 `LlmPort.complete({ system, prompt, responseFormat, maxTokens, signal }) → { text }` is the

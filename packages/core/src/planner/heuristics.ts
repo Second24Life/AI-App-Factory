@@ -148,12 +148,18 @@ export function entityFromFeature(feature: Feature): string | null {
 }
 
 function crudEntity(kebab: string): PlanEntity {
+  const name = pascalCase(kebab);
+  // Comment uses body (string) instead of title; other entities stay unchanged.
+  const contentField =
+    name === 'Comment'
+      ? { name: 'body', type: 'string' as const, required: true }
+      : { name: 'title', type: 'string' as const, required: true };
   return {
-    name: pascalCase(kebab),
+    name,
     plural: pluralize(kebab),
     fields: [
       { name: 'id', type: 'id', required: true },
-      { name: 'title', type: 'string', required: true },
+      contentField,
       { name: 'createdAt', type: 'date', required: true },
       { name: 'updatedAt', type: 'date', required: true },
     ],

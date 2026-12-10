@@ -58,14 +58,26 @@ describe('identifiers', () => {
 describe('buildCodegenContract', () => {
   it('maps CRUD entities and auth; records feature TODOs', async () => {
     const plan = await planFrom(['User login', 'Manage posts', 'File upload', 'Search']);
-    const contract = buildCodegenContract(plan);
+    const contract = buildCodegenContract(plan, { templateId: 'node-api' });
     assert.equal(contract.hasAuth, true);
+    assert.equal(contract.hasApi, true);
     assert.ok(contract.crudEntities.some((entity) => entity.name === 'Post'));
     assert.ok(!contract.crudEntities.some((entity) => entity.name === 'User'));
     assert.ok(contract.featureTodos.some((todo) => todo.id === 'file-upload'));
     assert.ok(
       contract.featureTodos.some((todo) => /search/i.test(todo.id) || /search/i.test(todo.title)),
     );
+  });
+
+  it('hasApi is false for vite-react alone even when httpFramework is set', async () => {
+    const plan = await planFrom(['Manage posts'], { api: true, ui: true });
+    assert.notEqual(plan.stack.httpFramework, null);
+    assert.equal(buildCodegenContract(plan, { templateId: 'vite-react' }).hasApi, false);
+    assert.equal(
+      buildCodegenContract(plan, { templateId: 'vite-react', apiCompanion: true }).hasApi,
+      true,
+    );
+    assert.equal(buildCodegenContract(plan, { templateId: 'node-api' }).hasApi, true);
   });
 
   it('fills default fields when entity.fields is empty', () => {
@@ -102,6 +114,42 @@ describe('buildCodegenContract', () => {
     assert.deepEqual(
       note.fields.map((field) => field.name),
       ['id', 'title', 'createdAt'],
+    );
+  });
+
+  it('defaults Comment empty fields to body instead of title', () => {
+    const empty: PlanEntity = { name: 'Comment', plural: 'comments', fields: [] };
+    const plan: AppPlan = {
+      version: 1,
+      source: 'heuristic',
+      app: { name: 'X', slug: 'x', description: 'd' },
+      stack: {
+        language: 'typescript',
+        runtime: 'node',
+        packageManager: 'npm',
+        httpFramework: 'hono',
+        uiFramework: null,
+        database: 'memory',
+      },
+      modules: [
+        { id: 'core', title: 'Core', kind: 'core', featureIds: [], entities: [] },
+        {
+          id: 'comments',
+          title: 'Comments',
+          kind: 'crud',
+          featureIds: ['manage-comments'],
+          entities: ['Comment'],
+        },
+      ],
+      entities: [empty],
+      routes: [],
+      files: [],
+      warnings: [],
+    };
+    const contract = buildCodegenContract(plan);
+    assert.deepEqual(
+      contract.crudEntities[0]!.fields.map((field) => field.name),
+      ['id', 'body', 'createdAt'],
     );
   });
 });
@@ -164,6 +212,13 @@ describe('node-api codegen', () => {
     assert.match(tree.files['README.md'] ?? '', /GET \/api\/todos/);
     assert.match(tree.files['src/server.test.ts'] ?? '', /without token returns 401/);
     assert.match(tree.files['src/server.test.ts'] ?? '', /with register\/login token/);
+    assert.match(tree.files['src/http.ts'] ?? '', /CORS_ORIGIN/);
+    assert.match(tree.files['src/http.ts'] ?? '', /handleCorsPreflight/);
+    assert.match(tree.files['src/server.ts'] ?? '', /handleCorsPreflight/);
+    assert.match(tree.files['src/auth/routes.ts'] ?? '', /409/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /OPTIONS preflight returns 204/);
+    assert.match(tree.files['src/server.test.ts'] ?? '', /access-control-allow-origin/);
+    assert.match(tree.files['README.md'] ?? '', /CORS_ORIGIN/);
   });
 
   it('renames constructor field so UpdateInput assign typechecks', async () => {
@@ -182,39 +237,99 @@ describe('node-api codegen', () => {
     assert.doesNotMatch(model, /^\s*constructor\?:/m);
     assert.doesNotMatch(model, /^\s*__proto__\??:/m);
   });
+
+  it('builds sample create bodies from required writable fields (no hardcoded title)', async () => {
+    const plan = await planFrom(['Manage comments'], { api: true, ui: false });
+    const comment = plan.entities.find((item) => item.name === 'Comment');
+    assert.ok(comment);
+    assert.ok(!comment.fields.some((field) => field.name === 'title'));
+    assert.ok(comment.fields.some((field) => field.name === 'body'));
+
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const testSource = tree.files['src/server.test.ts'] ?? '';
+    assert.match(testSource, /body:\s*'Hello'/);
+    assert.doesNotMatch(testSource, /title:\s*'Hello'/);
+    assert.match(tree.files['src/models/comments.ts'] ?? '', /body:/);
+  });
+
+  it('sample create body works for an entity that only has text (no title)', async () => {
+    const plan = await planFrom(['Manage notes'], { api: true, ui: false });
+    const note = plan.entities.find((item) => item.name === 'Note');
+    assert.ok(note);
+    note.fields = [
+      { name: 'id', type: 'id', required: true },
+      { name: 'text', type: 'string', required: true },
+      { name: 'createdAt', type: 'date', required: true },
+    ];
+    const tree = await generate(
+      { ...plan, templateId: 'node-api' },
+      { templateRoot: templatesRoot, templateId: 'node-api' },
+    );
+    const testSource = tree.files['src/server.test.ts'] ?? '';
+    assert.match(testSource, /text:\s*'Hello'/);
+    assert.doesNotMatch(testSource, /title:\s*'Hello'/);
+  });
 });
 
 describe('vite-react codegen', () => {
-  it('emits pages, auth stub, and API client when api is true', async () => {
-    const plan = await planFrom(['User login', 'Manage todos'], {
+  it('vite-only with entities (api:true in plan) still defaults to mock — no remote client', async () => {
+    const plan = await planFrom(['User login', 'Manage posts', 'Manage comments'], {
       api: true,
       ui: true,
     });
+    assert.notEqual(plan.stack.httpFramework, null);
+    const contract = buildCodegenContract(plan, { templateId: 'vite-react' });
+    assert.equal(contract.hasApi, false);
+
     const tree = await generate(
       { ...plan, templateId: 'vite-react' },
       { templateRoot: templatesRoot, templateId: 'vite-react' },
     );
 
-    assert.ok(tree.files['src/models/todos.ts']);
-    assert.ok(tree.files['src/pages/TodoListPage.tsx']);
-    assert.ok(tree.files['src/pages/TodoFormPage.tsx']);
+    assert.ok(tree.files['src/models/posts.ts']);
+    assert.ok(tree.files['src/pages/PostListPage.tsx']);
     assert.ok(tree.files['src/pages/LoginPage.tsx']);
     assert.ok(tree.files['src/auth/session.ts']);
-    assert.ok(tree.files['src/api/client.ts']);
-    assert.ok(tree.files['src/data/todos.ts']);
-    assert.match(tree.files['src/App.tsx'] ?? '', /TodoListPage/);
-    assert.match(tree.files['src/api/client.ts'] ?? '', /listTodo/);
-    assert.match(tree.files['src/api/client.ts'] ?? '', /TodoInput/);
-    assert.match(tree.files['src/data/todos.ts'] ?? '', /VITE_API_BASE/);
-    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE/);
-    assert.match(tree.files['src/pages/TodoFormPage.tsx'] ?? '', /blankTodoInput/);
-    assert.deepEqual(
-      await generate(
-        { ...plan, templateId: 'vite-react' },
-        { templateRoot: templatesRoot, templateId: 'vite-react' },
-      ).then((t) => t.files),
-      tree.files,
+    assert.equal(tree.files['src/api/client.ts'], undefined);
+    assert.doesNotMatch(tree.files['vite.config.ts'] ?? '', /proxy/);
+    const data = tree.files['src/data/posts.ts'] ?? '';
+    assert.match(data, /return false;/);
+    assert.doesNotMatch(data, /base !== 'mock'/);
+    assert.match(tree.files['src/pages/LoginPage.tsx'] ?? '', /stubLogin/);
+    assert.doesNotMatch(tree.files['src/pages/LoginPage.tsx'] ?? '', /api\.login/);
+    assert.match(tree.files['README.md'] ?? '', /vite-react only/);
+    assert.match(tree.files['src/pages/PostFormPage.tsx'] ?? '', /blankPostInput/);
+  });
+
+  it('vite + apiCompanion emits client and defaults to relative /api proxy', async () => {
+    const plan = await planFrom(['User login', 'Manage todos'], {
+      api: true,
+      ui: true,
+    });
+    const contract = buildCodegenContract(plan, {
+      templateId: 'vite-react',
+      apiCompanion: true,
+    });
+    assert.equal(contract.hasApi, true);
+
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react', apiCompanion: true },
     );
+
+    assert.ok(tree.files['src/api/client.ts']);
+    assert.match(tree.files['src/api/client.ts'] ?? '', /listTodo/);
+    assert.match(tree.files['src/data/todos.ts'] ?? '', /base !== 'mock'/);
+    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
+    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
+    assert.match(login, /api\.login/);
+    assert.match(login, /mode !== 'mock'/);
+    assert.match(login, /apiErrorMessage/);
+    assert.match(tree.files['README.md'] ?? '', /node-api companion/);
+    assert.match(tree.files['README.md'] ?? '', /VITE_API_BASE=mock/);
   });
 
   it('records feature TODOs without inventing entities', async () => {
@@ -230,5 +345,36 @@ describe('vite-react codegen', () => {
     assert.ok(manifest.codegen.featureTodos.length >= 1);
     assert.match(tree.files['README.md'] ?? '', /TODO \(ungenerated features\)/);
     assert.equal(tree.files['src/pages/LoginPage.tsx'], undefined);
+  });
+
+  it('LoginPage stays on stubLogin when vite-only (even with auth)', async () => {
+    const plan = await planFrom(['User login'], { api: true, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    const login = tree.files['src/pages/LoginPage.tsx'] ?? '';
+    assert.match(login, /stubLogin/);
+    assert.doesNotMatch(login, /api\.login/);
+    assert.equal(tree.files['src/api/client.ts'], undefined);
+  });
+
+  it('useRemoteApi has no unreachable return after mock/companion branches', async () => {
+    const plan = await planFrom(['Manage notes'], { api: true, ui: true });
+    const alone = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    const aloneData = alone.files['src/data/notes.ts'] ?? '';
+    assert.match(aloneData, /return false;/);
+    assert.doesNotMatch(aloneData, /return base !== 'mock';\s*return false/);
+
+    const withApi = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react', apiCompanion: true },
+    );
+    const withData = withApi.files['src/data/notes.ts'] ?? '';
+    assert.match(withData, /return base !== 'mock';/);
+    assert.doesNotMatch(withData, /return base !== 'mock';\s*return false/);
   });
 });

@@ -43,7 +43,9 @@ export async function generate(
     );
   }
 
-  return generateFromTemplate(plan, templateRoot, templateId);
+  return generateFromTemplate(plan, templateRoot, templateId, {
+    ...(options.apiCompanion !== undefined ? { apiCompanion: options.apiCompanion } : {}),
+  });
 }
 
 function withStubWarning(tree: GeneratedTree, warning: string): GeneratedTree {

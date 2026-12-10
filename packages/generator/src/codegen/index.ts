@@ -1,5 +1,5 @@
-export { applyEntityCodegen } from './apply.js';
-export { buildCodegenContract } from './contract.js';
+export { applyEntityCodegen, type ApplyEntityCodegenOptions } from './apply.js';
+export { buildCodegenContract, type BuildCodegenContractOptions } from './contract.js';
 export {
   escapeTsString,
   toCamelIdentifier,

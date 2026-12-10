@@ -1,5 +1,12 @@
 import { escapeTsString } from './identifiers.js';
-import { renderInterfaceFields, tsTypeFor, writableFields } from './ts-types.js';
+import {
+  renderInterfaceFields,
+  renderSampleCreateObject,
+  sampleCreateFields,
+  sampleValueLiteral,
+  tsTypeFor,
+  writableFields,
+} from './ts-types.js';
 import type { CodegenContract, CodegenEntity, CodegenField } from './types.js';
 
 /**
@@ -46,7 +53,7 @@ export function enhanceNodeApiEndpoints(readme: string, contract: CodegenContrac
   ];
   if (contract.hasAuth) {
     lines.push(
-      '- `POST /api/auth/register` — create account (stub)',
+      '- `POST /api/auth/register` — create account (stub; `409` if email already registered)',
       '- `POST /api/auth/login` — obtain Bearer token (stub)',
       '- `GET /api/auth/me` — current user (Bearer)',
     );
@@ -61,7 +68,17 @@ export function enhanceNodeApiEndpoints(readme: string, contract: CodegenContrac
       `- \`DELETE ${base}/:id\` — delete ${entity.label}${contract.hasAuth ? ' (auth)' : ''}`,
     );
   }
-  lines.push('');
+  lines.push(
+    '',
+    '## CORS',
+    '',
+    'All responses (including errors) include CORS headers. `OPTIONS` preflight returns `204`.',
+    '',
+    '- `CORS_ORIGIN` — `Access-Control-Allow-Origin` (default `*`)',
+    '- Allow-Methods: `GET,POST,PATCH,PUT,DELETE,OPTIONS`',
+    '- Allow-Headers: `Content-Type, Authorization`',
+    '',
+  );
 
   const block = `${lines.join('\n')}\n`;
   const marker = '## Endpoints\n';
@@ -366,14 +383,34 @@ function renderHttpHelpers(): string {
     `/** Max JSON body size accepted by the generated API (1 MiB). */`,
     `export const MAX_JSON_BODY_BYTES = 1_000_000;`,
     '',
+    `/** CORS Allow-Origin; override with CORS_ORIGIN (default '*'). */`,
+    `export const CORS_ORIGIN = process.env.CORS_ORIGIN?.trim() || '*';`,
+    '',
+    `export function corsHeaders(): Record<string, string> {`,
+    `  return {`,
+    `    'Access-Control-Allow-Origin': CORS_ORIGIN,`,
+    `    'Access-Control-Allow-Methods': 'GET,POST,PATCH,PUT,DELETE,OPTIONS',`,
+    `    'Access-Control-Allow-Headers': 'Content-Type, Authorization',`,
+    `  };`,
+    `}`,
+    '',
     `export function sendJson(res: ServerResponse, status: number, body: unknown): void {`,
+    `  const headers = { ...corsHeaders() };`,
     `  if (status === 204) {`,
-    `    res.writeHead(204);`,
+    `    res.writeHead(204, headers);`,
     `    res.end();`,
     `    return;`,
     `  }`,
-    `  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });`,
+    `  res.writeHead(status, { ...headers, 'content-type': 'application/json; charset=utf-8' });`,
     `  res.end(JSON.stringify(body));`,
+    `}`,
+    '',
+    `/** Respond to CORS preflight with 204 + Allow-* headers. */`,
+    `export function handleCorsPreflight(req: IncomingMessage, res: ServerResponse): boolean {`,
+    `  if ((req.method ?? 'GET') !== 'OPTIONS') return false;`,
+    `  res.writeHead(204, corsHeaders());`,
+    `  res.end();`,
+    `  return true;`,
     `}`,
     '',
     `export async function readJsonBody(`,
@@ -525,7 +562,8 @@ function renderAuthRoutes(): string {
     `    const password = typeof data.password === 'string' ? data.password : '';`,
     `    const result = registerUser(email, password);`,
     `    if ('error' in result) {`,
-    `      sendJson(res, 400, { error: result.error });`,
+    `      const status = result.error === 'Email already registered' ? 409 : 400;`,
+    `      sendJson(res, status, { error: result.error });`,
     `      return true;`,
     `    }`,
     `    sendJson(res, 201, { id: result.id, email: result.email, createdAt: result.createdAt });`,
@@ -575,7 +613,7 @@ function renderServer(contract: CodegenContract, app: { name: string; slug: stri
   const imports: string[] = [
     `import { createServer, type Server, type ServerResponse } from 'node:http';`,
     '',
-    `import { sendJson } from './http.ts';`,
+    `import { handleCorsPreflight, sendJson } from './http.ts';`,
   ];
 
   if (contract.hasAuth) {
@@ -609,6 +647,8 @@ function renderServer(contract: CodegenContract, app: { name: string; slug: stri
     `  res: ServerResponse,`,
     `): Promise<void> {`,
     `  try {`,
+    `    if (handleCorsPreflight(req, res)) return;`,
+    '',
     `    const url = new URL(req.url ?? '/', 'http://localhost');`,
     '',
     `    if (req.method === 'GET' && url.pathname === '/health') {`,
@@ -664,11 +704,28 @@ function renderServerTest(contract: CodegenContract): string {
     `  const res = await fetch(\`\${baseUrl}/health\`);`,
     `  assert.equal(res.status, 200);`,
     `  assert.deepEqual(await res.json(), { status: 'ok' });`,
+    `  assert.equal(res.headers.get('access-control-allow-origin'), '*');`,
+    `});`,
+    '',
+    `test('OPTIONS preflight returns 204 with CORS headers', async () => {`,
+    `  const res = await fetch(\`\${baseUrl}/api/anything\`, {`,
+    `    method: 'OPTIONS',`,
+    `    headers: {`,
+    `      'access-control-request-method': 'POST',`,
+    `      'access-control-request-headers': 'content-type, authorization',`,
+    `    },`,
+    `  });`,
+    `  assert.equal(res.status, 204);`,
+    `  assert.equal(res.headers.get('access-control-allow-origin'), '*');`,
+    `  assert.match(res.headers.get('access-control-allow-methods') ?? '', /GET/);`,
+    `  assert.match(res.headers.get('access-control-allow-methods') ?? '', /OPTIONS/);`,
+    `  assert.match(res.headers.get('access-control-allow-headers') ?? '', /Authorization/i);`,
     `});`,
     '',
     `test('unknown route returns 404', async () => {`,
     `  const res = await fetch(\`\${baseUrl}/nope\`);`,
     `  assert.equal(res.status, 404);`,
+    `  assert.equal(res.headers.get('access-control-allow-origin'), '*');`,
     `});`,
     ...crudTests,
     '',
@@ -677,17 +734,22 @@ function renderServerTest(contract: CodegenContract): string {
 
 function renderOpenCrudTests(entity: CodegenEntity): string[] {
   const base = `/api/${entity.plural}`;
+  const createObject = renderSampleCreateObject(entity.fields);
+  const primary = sampleCreateFields(entity.fields)[0]!;
+  const createAssert = sampleValueLiteral(primary, 'create');
+  const patchObject = `{\n    ${primary.name}: ${sampleValueLiteral(primary, 'patch')},\n  }`;
+  const patchAssert = sampleValueLiteral(primary, 'patch');
   return [
     '',
     `test('CRUD ${entity.plural} create/list/get/patch/delete', async () => {`,
     `  const created = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(created.status, 201);`,
-    `  const item = (await created.json()) as { id: string; title: string };`,
-    `  assert.equal(item.title, 'Hello');`,
+    `  const item = (await created.json()) as { id: string; ${primary.name}: ${tsTypeFor(primary.type)} };`,
+    `  assert.equal(item.${primary.name}, ${createAssert});`,
     '',
     `  const listed = await fetch(\`\${baseUrl}${base}\`);`,
     `  assert.equal(listed.status, 200);`,
@@ -699,10 +761,10 @@ function renderOpenCrudTests(entity: CodegenEntity): string[] {
     `  const patched = await fetch(\`\${baseUrl}${base}/\${item.id}\`, {`,
     `    method: 'PATCH',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Updated' }),`,
+    `    body: JSON.stringify(${patchObject}),`,
     `  });`,
     `  assert.equal(patched.status, 200);`,
-    `  assert.equal(((await patched.json()) as { title: string }).title, 'Updated');`,
+    `  assert.equal(((await patched.json()) as { ${primary.name}: ${tsTypeFor(primary.type)} }).${primary.name}, ${patchAssert});`,
     '',
     `  const deleted = await fetch(\`\${baseUrl}${base}/\${item.id}\`, { method: 'DELETE' });`,
     `  assert.equal(deleted.status, 204);`,
@@ -717,13 +779,14 @@ function renderOpenCrudTests(entity: CodegenEntity): string[] {
 
 function renderAuthCrudTests(entity: CodegenEntity): string[] {
   const base = `/api/${entity.plural}`;
+  const createObject = renderSampleCreateObject(entity.fields);
   return [
     '',
     `test('POST ${entity.plural} without token returns 401', async () => {`,
     `  const res = await fetch(\`\${baseUrl}${base}\`, {`,
     `    method: 'POST',`,
     `    headers: { 'content-type': 'application/json' },`,
-    `    body: JSON.stringify({ title: 'Nope' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(res.status, 401);`,
     `});`,
@@ -751,7 +814,7 @@ function renderAuthCrudTests(entity: CodegenEntity): string[] {
     `      'content-type': 'application/json',`,
     `      authorization: \`Bearer \${token}\`,`,
     `    },`,
-    `    body: JSON.stringify({ title: 'Hello' }),`,
+    `    body: JSON.stringify(${createObject}),`,
     `  });`,
     `  assert.equal(created.status, 201);`,
     `  const item = (await created.json()) as { id: string };`,
