@@ -77,7 +77,7 @@ Changing generator templates; Docker isolation; merging this PR.
 
 ## Report
 
-- **PR:** (pending — filled after open)
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/21
 - **Summary:** New `@aaf/llm` (fake/anthropic/openai-compatible), role routing (Haiku/Sonnet/Opus 5.5 + Ollama defaults), CLI `--llm` / `--llm-base-url` / `--escalate`, intake LLM + LLM fixer via safe `applyPatch`, golden harness (14 cases, CI fake-only). Default offline path unchanged.
 - **Blocked by:** none
 - **Notes for orchestrator:** Anthropic model ids confirmed as `claude-haiku-5-5` / `claude-sonnet-5-5` / `claude-opus-5-5` (SDK Model union). Escalate only after fix-loop exhaustion.
