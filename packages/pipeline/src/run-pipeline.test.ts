@@ -152,7 +152,7 @@ describe('intake → planApp entity contract', () => {
 });
 
 describe('runPipeline', { timeout: 180_000 }, () => {
-  it('runs all stages, writes a node-api template app, and reports ok', async () => {
+  it('runs generate+package without validation by default', async () => {
     const outDir = path.join(tempRoot, 'habit-tracker');
     const result = await runPipeline({
       prompt: 'A habit tracker API',
@@ -160,14 +160,15 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     });
 
     assert.equal(result.status, 'ok');
-    assert.deepEqual(result.stages, [...PIPELINE_STAGES]);
+    assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'package']);
     assert.deepEqual(result.stubStages, []);
     assert.equal(result.generator, TEMPLATE_GENERATOR_ID);
     assert.equal(result.warnings, undefined);
     assert.equal(result.outDir, outDir);
     assert.ok(result.plan);
     assert.equal(result.plan?.app.slug.length > 0, true);
-    assert.ok(result.validation?.ok);
+    assert.equal(result.validation, undefined);
+    assert.equal(result.fixLoop, undefined);
     assert.equal(result.error, undefined);
     assert.equal(result.extraction?.templateId, 'node-api');
     assert.equal(result.plan?.templateId, 'node-api');
@@ -183,15 +184,26 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(result.plan?.source, 'heuristic');
   });
 
+  it('validateAndFix runs install/typecheck/build on a packaged node-api app', async () => {
+    const outDir = path.join(tempRoot, 'habit-tracker-validated');
+    const result = await runPipeline(
+      { prompt: 'A habit tracker API', outDir },
+      { validateAndFix: true },
+    );
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stages, [...PIPELINE_STAGES]);
+    assert.ok(result.validation?.ok);
+    assert.ok(result.fixLoop?.ok);
+    assert.equal(result.fixLoop?.iterations.length, 1);
+  });
+
   it('yields a vite-react template for a feature-rich UI prompt', async () => {
     const outDir = path.join(tempRoot, 'feature-rich');
-    const result = await runPipeline(
-      {
-        prompt: 'React app with auth, todo list, search and file upload over a REST API',
-        outDir,
-      },
-      { validate: { steps: [], tempRoot } },
-    );
+    const result = await runPipeline({
+      prompt: 'React app with auth, todo list, search and file upload over a REST API',
+      outDir,
+    });
 
     assert.equal(result.status, 'ok');
     assert.deepEqual(result.stubStages, []);
@@ -231,22 +243,31 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.match(readme, /## Entities/);
   });
 
-  it('returns a typed validate failure with plan and without writing output', async () => {
-    const outDir = path.join(tempRoot, 'should-not-exist');
-    // 1ms timeout makes `npm install` fail deterministically (even if `tsc` is on PATH).
+  it('returns a typed validate failure after packaging when validateAndFix times out', async () => {
+    const outDir = path.join(tempRoot, 'validate-timeout');
+    // 1ms timeout makes `npm install`/`ci` fail deterministically.
     const result = await runPipeline(
       { prompt: 'Broken build app', outDir },
-      { validate: { steps: ['install'], timeoutMs: 1, tempRoot } },
+      {
+        validateAndFix: {
+          maxIterations: 1,
+          validate: { steps: ['install'], timeoutMs: 1 },
+        },
+      },
     );
 
     assert.equal(result.status, 'failed');
     assert.equal(result.error?.stage, 'validate');
     assert.match(result.message, /Validation failed/);
-    assert.equal(result.outDir, undefined);
+    // Package already wrote output before validate/fix.
+    assert.equal(result.outDir, outDir);
     assert.ok(result.plan);
     assert.ok(result.validation);
     assert.equal(result.validation?.ok, false);
+    assert.ok(result.fixLoop);
+    assert.equal(result.fixLoop?.ok, false);
     assert.deepEqual(result.stubStages, []);
+    await access(path.join(outDir, 'package.json'));
   });
 
   it('refuses a non-empty outDir unless overwrite is set (fail-fast before plan)', async () => {
@@ -254,10 +275,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     await mkdir(outDir, { recursive: true });
     await writeFile(path.join(outDir, 'keep-me.txt'), 'existing\n', 'utf8');
 
-    const blocked = await runPipeline(
-      { prompt: 'Occupied out dir', outDir },
-      { validate: { steps: [], tempRoot } },
-    );
+    const blocked = await runPipeline({ prompt: 'Occupied out dir', outDir });
     assert.equal(blocked.status, 'failed');
     assert.equal(blocked.error?.stage, 'package');
     assert.match(blocked.message, /Output directory is not empty/);
@@ -268,10 +286,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     assert.equal(await readFile(path.join(outDir, 'keep-me.txt'), 'utf8'), 'existing\n');
 
     // Overwrite without an aaf marker must also fail fast (do not wipe foreign dirs).
-    const unmarked = await runPipeline(
-      { prompt: 'Occupied out dir', outDir },
-      { overwrite: true, validate: { steps: [], tempRoot } },
-    );
+    const unmarked = await runPipeline({ prompt: 'Occupied out dir', outDir }, { overwrite: true });
     assert.equal(unmarked.status, 'failed');
     assert.equal(unmarked.error?.stage, 'package');
     assert.match(unmarked.message, /not created by aaf/i);
@@ -281,7 +296,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     await writeAafOutputMarker(outDir);
     const overwritten = await runPipeline(
       { prompt: 'Occupied out dir', outDir },
-      { overwrite: true, validate: { steps: [], tempRoot } },
+      { overwrite: true },
     );
     assert.equal(overwritten.status, 'ok');
     assert.equal(overwritten.outDir, outDir);
@@ -297,7 +312,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
 
     const result = await runPipeline(
       { prompt: 'Fresh overwrite app', outDir },
-      { overwrite: true, validate: { steps: [], tempRoot } },
+      { overwrite: true },
     );
 
     assert.equal(result.status, 'ok');
@@ -323,7 +338,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     for (const { outDir, pattern } of cases) {
       const result = await runPipeline(
         { prompt: 'Dangerous out dir', outDir },
-        { overwrite: true, validate: { steps: [], tempRoot } },
+        { overwrite: true },
       );
       assert.equal(result.status, 'failed', outDir);
       assert.equal(result.error?.stage, 'package', outDir);
@@ -337,7 +352,7 @@ describe('runPipeline', { timeout: 180_000 }, () => {
     const outDir = path.join(tempRoot, 'forced-stub');
     const result = await runPipeline(
       { prompt: 'Forced stub app', outDir },
-      { generate: { forceStub: true }, validate: { steps: [], tempRoot } },
+      { generate: { forceStub: true } },
     );
     assert.equal(result.status, 'stub');
     assert.deepEqual(result.stubStages, ['generate']);

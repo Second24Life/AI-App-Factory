@@ -8,10 +8,10 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 1. **Spec Intake** — natural-language prompt → canonical `AppSpec` via deterministic feature extraction (RU/EN keyword catalog; offline). Unknown prompts stay core-only.
 2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected). Intake attaches `templateId` (`node-api` | `vite-react`).
 3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (template copy + placeholder substitution; emits `plan-manifest.json`).
-4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator` (allowlisted env + commands).
-5. **Package** — atomically write the tree to `request.outDir` and add ownership marker `.aaf-output.json`.
+4. **Package** — atomically write the tree to `request.outDir` and add ownership marker `.aaf-output.json`.
+5. **Validate** (optional) — when `validateAndFix` / CLI `--validate` is set: run allowlisted install/typecheck/build(/test) **in `outDir`**, then a deterministic fix loop (max N iterations).
 
-Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`:
+Before intake/plan/generate, the pipeline **fail-fast** checks `outDir`:
 
 - non-empty without `overwrite` → error
 - non-empty with `overwrite` but **no** `.aaf-output.json` → refuse (not an aaf output)
@@ -20,10 +20,13 @@ Before intake/plan/generate/validate, the pipeline **fail-fast** checks `outDir`
 - filesystem root / UNC root, home, cwd, factory repo root, their ancestors, and paths inside the factory `.git` → refuse (realpath-aware; win32 case-insensitive)
 
 ```
-prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
+prompt ──► Intake (rules) ──► Planner ──► Generate ──► Package ──► [Validate → Fix]* ──► outDir
                  │                 │         │
            features/template  (optional llm) templates/<id>
 ```
+
+Validation does **not** run by default (keeps CI / default generate fast). Pass CLI `--validate`
+or `options.validateAndFix`.
 
 ## Status values
 
@@ -31,7 +34,7 @@ prompt ──► Intake (rules) ──► Planner ──► Generate ──► V
 |----------|---------|
 | `ok` | All stages completed with template-backed generation |
 | `stub` | Pipeline finished and wrote output, but at least one stage used a stub (e.g. `generate.forceStub`, unknown `templateId`, or unresolved `templates/`) |
-| `failed` | A stage failed; see `error.stage` / `error.message` (and `validation` when validate failed) |
+| `failed` | A stage failed; see `error.stage` / `error.message` (and `validation` / `fixLoop` when validate failed) |
 
 Successful results include `generator` (`template` \| `stub`). Stub runs also set `warnings` with the fallback reason. The CLI maps `stub` to exit code **3** and surfaces both fields in `--json`. Successful template runs exit **0**.
 
@@ -50,6 +53,12 @@ if (result.status === 'failed') {
 } else {
   console.log(result.outDir, result.stubStages);
 }
+
+// Optional validate → fix (deterministic fixer; no network LLM):
+await runPipeline(
+  { prompt: 'A tiny habit tracker API', outDir: '/tmp/habit-tracker-2' },
+  { validateAndFix: { maxIterations: 3 }, overwrite: true },
+);
 ```
 
 ### Options
@@ -57,10 +66,25 @@ if (result.status === 'failed') {
 - `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline).
 - `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId`, `forceStub`). When `templateRoot` is omitted, the pipeline resolves the repo `templates/` folder.
-- `validate` — forwarded to `@aaf/validator` (steps, timeouts, …). Default steps: `install`, `typecheck`, `build` (npm install runs inside the validation temp dir with the env allowlist).
+- `validateAndFix` — `true` or `{ maxIterations?, fixer?, validate? }`. After packaging, runs `validateProject` + `Fixer` loop. Default fixer is deterministic / stub-only.
 - `overwrite` — allow replacing a non-empty `outDir` **owned by aaf** (has `.aaf-output.json`, and no `.git`). Default: refuse early. Package writes to a sibling temp dir then renames into place (rollback on failure).
 - `outDir` — optional `OutDirOptions` (cwd/home/repoRoot/realpath/path/platform) for tests and custom safety roots.
 - `signal` — abort signal for the planner LLM path.
+
+### Fixer seam
+
+```ts
+interface Fixer {
+  readonly id: string;
+  fix(failure, files) => patch | null; // patch = { files: [{ path, content }], reason }
+}
+```
+
+Prototype: `DeterministicFixer` (TS6133 unused binding, missing import rewrite to a unique
+generated module, missing `package.json` script). A real LLM fixer can plug in later behind
+a provider flag (`fake` / `anthropic` / openai-compatible) — not implemented here.
+
+The fixer only writes inside `outDir` (safe relative paths + realpath checks).
 
 ### Ownership marker
 
@@ -80,26 +104,9 @@ Prototype policy: **no real LLM provider and no network model calls** until a la
 
 ### Feature / entity catalog (intake)
 
-Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries).
-Negation (`matchesUnnegated`) is shared by all entity/capability rules:
-
-- Pre: «без» / «нет» / «ни» / `no` / `without` / `not`, including coordinated lists
-  («без лайков и комментариев», `no likes or comments`, `without search and file uploads`)
-- «без возможности X», "no need for X"; pre «нет комментариев» / «ни комментариев»
-- Post: «комментариев нет», «комментарии не нужны»
-- Hard scope ends: `.` / `!` / `?` / `;`, or «но» / `but` / «с» / `with`
-- Soft commas:
-  - **RU:** after «без»/«нет»/«ни», a comma continues only for a **genitive** that sits
-    directly after `,`, or after `и`/`или` when the **first** content word after the comma
-    is itself a genitive catalog list item. Nominative / head nouns («список», «много»,
-    «учёт») end the span — including «… и комментариев» under that head
-    («без лайков, комментариев и поиска» → all off; «без авторизации, список постов и комментариев» → Post+Comment)
-  - **EN:** after `no`/`without`, continue across `and`/`or`/`nor`; a comma ends the span
-    (`no search, posts and comments` → search off, posts/comments on)
-- «ни» is a whole-word cue only («нижний» / «никто» do not negate)
-
-Capability rules set flags or emit non-entity features; entity nouns become CRUD features
-the planner turns into entities.
+Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries;
+simple negation via «без» / `no` / `without` / `not`). Capability rules set flags or emit
+non-entity features; entity nouns become CRUD features the planner turns into entities.
 
 | Kind | Ids / names |
 |------|-------------|
@@ -107,9 +114,7 @@ the planner turns into entities.
 | Capability flags | `rest-api` → `api`, `frontend-ui` → `ui` + template, `database` → constraint |
 | Entities | `Todo`, `Task`, `Note`, `Post`, `Comment`, `Product`, `Book` |
 
-`Comment` matches RU slang (коммента / комменту / …) and EN `commenting` / `commented`
-(not `commentary`). It is standalone (no `postId`): `PlanFieldType` has no reference type yet.
-Planner defaults give Comment a `body` field instead of `title`.
+`Comment` is standalone (no `postId` relation): `PlanFieldType` has no reference type yet.
 
 ## Development
 

@@ -35,7 +35,7 @@ after(async () => {
 });
 
 describe('e2e CLI smoke', { timeout: 300_000 }, () => {
-  it('generates node-api from the fixture prompt and passes validation', async (t) => {
+  it('generates node-api from the fixture prompt (no --validate)', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
       return;
@@ -66,15 +66,9 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.equal(result.warnings, undefined);
     assert.equal(result.prompt, prompt);
     assert.equal(result.outDir, outDir);
-    assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'validate', 'package']);
+    assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'package']);
     assert.equal(result.templateId, 'node-api');
-
-    assert.ok(result.validation, 'CLI --json must include a validation summary');
-    assert.equal(result.validation.ok, true);
-    assert.ok(result.validation.steps.length > 0);
-    for (const step of result.validation.steps) {
-      assert.equal(step.status, 'passed', `step ${step.id} should pass`);
-    }
+    assert.equal(result.validation, undefined);
 
     await access(path.join(outDir, 'package.json'));
     await access(path.join(outDir, 'src', 'index.ts'));
@@ -94,7 +88,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.match(readme, /## Features/);
   });
 
-  it('generates vite-react from a UI prompt and passes validation', async (t) => {
+  it('generates vite-react from a UI prompt (no --validate)', async (t) => {
     if (!ready) {
       t.skip(String(skipReason(false)));
       return;
@@ -120,7 +114,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.deepEqual(result.stubStages, []);
     assert.equal(result.generator, 'template');
     assert.equal(result.templateId, 'vite-react');
-    assert.ok(result.validation?.ok);
+    assert.equal(result.validation, undefined);
 
     await access(path.join(outDir, 'index.html'));
     await access(path.join(outDir, 'src', 'App.tsx'));
@@ -160,7 +154,7 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.equal(result.status, 'ok');
     assert.equal(result.generator, 'template');
     assert.deepEqual(result.stubStages, []);
-    assert.ok(result.validation?.ok);
+    assert.equal(result.validation, undefined);
   });
 
   it('codegen: blog site with auth from os.tmpdir (vite-react)', async (t) => {
@@ -184,7 +178,6 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.equal(result.status, 'ok');
     assert.equal(result.generator, 'template');
     assert.equal(result.templateId, 'vite-react');
-    assert.ok(result.validation?.ok);
 
     await access(path.join(outDir, 'src', 'models', 'posts.ts'));
     await access(path.join(outDir, 'src', 'pages', 'PostListPage.tsx'));
@@ -221,7 +214,6 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.equal(result.status, 'ok');
     assert.equal(result.generator, 'template');
     assert.equal(result.templateId, 'node-api');
-    assert.ok(result.validation?.ok);
 
     await access(path.join(outDir, 'src', 'models', 'todos.ts'));
     await access(path.join(outDir, 'src', 'repos', 'todos-repo.ts'));
@@ -238,6 +230,48 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.match(http, /MAX_JSON_BODY_BYTES/);
     const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
     assert.match(readme, /GET \/api\/todos/);
+  });
+
+  it('--validate: generates node-api and expects a green validate→fix report', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'validated-notes');
+    const { exitCode, stdout, stderr } = await runCli([
+      '--json',
+      '--validate',
+      '--max-fix-iterations',
+      '2',
+      '--prompt',
+      'A tiny notes API',
+      '--out',
+      outDir,
+    ]);
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult & {
+      fixLoop?: { ok?: boolean; iterations?: unknown[] };
+    };
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+
+    assert.equal(result.status, 'ok');
+    assert.deepEqual(result.stages, ['intake', 'plan', 'generate', 'package', 'validate']);
+    assert.ok(result.validation, 'CLI --json must include a validation summary');
+    assert.equal(result.validation.ok, true);
+    assert.ok(result.validation.steps.length > 0);
+    for (const step of result.validation.steps) {
+      assert.equal(step.status, 'passed', `step ${step.id} should pass`);
+    }
+    assert.equal(result.fixLoop?.ok, true);
+    assert.ok((result.fixLoop?.iterations?.length ?? 0) >= 1);
+
+    await access(path.join(outDir, 'package.json'));
+    await access(path.join(outDir, 'src', 'server.ts'));
   });
 });
 

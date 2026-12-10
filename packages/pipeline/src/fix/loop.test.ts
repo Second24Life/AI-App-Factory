@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+
+import type { StepResult, ValidationReport } from '@aaf/validator';
+
+import { runValidateFixLoop } from './loop.js';
+import type { FilePatch, Fixer, FixPatch } from './types.js';
+
+function step(overrides: Partial<StepResult> & Pick<StepResult, 'id' | 'status'>): StepResult {
+  return {
+    command: `npm run ${overrides.id}`,
+    exitCode: overrides.status === 'passed' ? 0 : 1,
+    timedOut: false,
+    durationMs: 1,
+    stdout: '',
+    stderr: '',
+    ...overrides,
+  };
+}
+
+function report(ok: boolean, steps: StepResult[]): ValidationReport {
+  return {
+    ok,
+    steps,
+    workDir: '/tmp/project',
+    startedAt: '2026-01-01T00:00:00.000Z',
+    durationMs: 1,
+  };
+}
+
+const emptyFiles = async (): Promise<Map<string, string>> => new Map();
+const noopApply = async (): Promise<void> => undefined;
+
+describe('runValidateFixLoop', () => {
+  it('returns green on the first try without calling the fixer', async () => {
+    let validateCalls = 0;
+    let fixCalls = 0;
+    const fixer: Fixer = {
+      id: 'fake',
+      fix() {
+        fixCalls += 1;
+        return null;
+      },
+    };
+
+    const result = await runValidateFixLoop('/tmp/project', {
+      maxIterations: 3,
+      fixer,
+      validateProject: async () => {
+        validateCalls += 1;
+        return report(true, [step({ id: 'typecheck', status: 'passed' })]);
+      },
+      readProjectFiles: emptyFiles,
+      applyPatch: noopApply,
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(validateCalls, 1);
+    assert.equal(fixCalls, 0);
+    assert.equal(result.iterations.length, 1);
+    assert.match(result.summary, /ok after 1\/3/);
+  });
+
+  it('applies a fix on iteration 1 and passes on iteration 2', async () => {
+    let validateCalls = 0;
+    const applied: FilePatch[][] = [];
+    const fixer: Fixer = {
+      id: 'fake',
+      fix(): FixPatch {
+        return {
+          reason: 'test fix',
+          files: [{ path: 'src/a.ts', content: 'export {};\n' }],
+        };
+      },
+    };
+
+    const result = await runValidateFixLoop('/tmp/project', {
+      maxIterations: 3,
+      fixer,
+      validateProject: async () => {
+        validateCalls += 1;
+        if (validateCalls === 1) {
+          return report(false, [step({ id: 'typecheck', status: 'failed' })]);
+        }
+        return report(true, [step({ id: 'typecheck', status: 'passed' })]);
+      },
+      readProjectFiles: emptyFiles,
+      applyPatch: async (_dir, files) => {
+        applied.push([...files]);
+      },
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(validateCalls, 2);
+    assert.equal(applied.length, 1);
+    assert.deepEqual(
+      applied[0]?.map((f) => f.path),
+      ['src/a.ts'],
+    );
+    assert.equal(result.iterations.length, 2);
+    assert.equal(result.iterations[0]?.fix?.applied, true);
+    assert.equal(result.iterations[1]?.fix, undefined);
+    assert.match(result.summary, /ok after 2\/3/);
+  });
+
+  it('gives up after N iterations when fixes never go green', async () => {
+    let validateCalls = 0;
+    let applyCalls = 0;
+    const fixer: Fixer = {
+      id: 'fake',
+      fix(): FixPatch {
+        return { reason: 'noop', files: [{ path: 'x.ts', content: '' }] };
+      },
+    };
+
+    const result = await runValidateFixLoop('/tmp/project', {
+      maxIterations: 2,
+      fixer,
+      validateProject: async () => {
+        validateCalls += 1;
+        return report(false, [step({ id: 'build', status: 'failed' })]);
+      },
+      readProjectFiles: emptyFiles,
+      applyPatch: async () => {
+        applyCalls += 1;
+      },
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(validateCalls, 2);
+    assert.equal(applyCalls, 2);
+    assert.equal(result.iterations.length, 2);
+    assert.match(result.summary, /failed after 2\/2/);
+  });
+
+  it('stops when the fixer returns null', async () => {
+    let validateCalls = 0;
+    const fixer: Fixer = {
+      id: 'fake',
+      fix() {
+        return null;
+      },
+    };
+
+    const result = await runValidateFixLoop('/tmp/project', {
+      maxIterations: 5,
+      fixer,
+      validateProject: async () => {
+        validateCalls += 1;
+        return report(false, [step({ id: 'typecheck', status: 'failed' })]);
+      },
+      readProjectFiles: emptyFiles,
+      applyPatch: noopApply,
+    });
+
+    assert.equal(result.ok, false);
+    assert.equal(validateCalls, 1);
+    assert.equal(result.iterations[0]?.fix?.applied, false);
+    assert.equal(result.iterations[0]?.fix?.reason, 'unfixable');
+  });
+});

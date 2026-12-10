@@ -5,6 +5,7 @@
 export const VALIDATION_STEPS = {
   // --ignore-scripts: dependency lifecycle scripts are not run during install.
   install: ['npm', 'install', '--no-audit', '--no-fund', '--ignore-scripts'],
+  ci: ['npm', 'ci', '--no-audit', '--no-fund', '--ignore-scripts'],
   typecheck: ['npm', 'run', 'typecheck'],
   lint: ['npm', 'run', 'lint'],
   build: ['npm', 'run', 'build'],
