@@ -1,23 +1,7 @@
-import type { AppSpec } from '@aaf/core';
-
 /**
- * The subset of the spec the generator reads.
- * Kept as a `Pick` so any `AppSpec` (and any plan carrying one) fits.
+ * Generator input is the Planner stage's `AppPlan` from `@aaf/core`; this module
+ * only defines the generator's options and output.
  */
-export type GeneratorSpec = Pick<
-  AppSpec,
-  'name' | 'slug' | 'description' | 'features' | 'ui' | 'api'
->;
-
-/**
- * Minimal structural contract the generator needs from a plan.
- *
- * `AppPlan` (T002, `@aaf/core`) is expected to satisfy this shape; until it lands,
- * callers can pass `{ spec }` directly. Extra plan fields are ignored by the stub.
- */
-export interface GeneratorPlan {
-  spec: GeneratorSpec;
-}
 
 export interface GenerateOptions {
   /**
@@ -43,7 +27,7 @@ export interface GeneratedTree {
 export interface GeneratedTreeMeta {
   /** Which generator produced the tree (`stub` for now). */
   generator: string;
-  /** Project slug, usable as the output directory name. */
+  /** Project slug (`plan.app.slug`), usable as the output directory name. */
   slug: string;
   /** Template id used, when one was requested. */
   templateId?: string;

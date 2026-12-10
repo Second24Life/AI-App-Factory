@@ -14,23 +14,30 @@ pipeline (T007) and CLI (T005) can integrate before templates (T006) are wired i
 | `generateStubTree(plan, options?)` | function | Synchronous stub generator (placeholder tree). |
 | `isSafeTreePath(path)` | function | `true` for relative POSIX paths without `.`/`..`/empty segments. Check before writing to disk. |
 | `STUB_GENERATOR_ID` | constant | `'stub'` — value of `meta.generator` for stub output. |
-| `GeneratorPlan`, `GeneratorSpec` | types | Minimal structural input: `{ spec }` with the `AppSpec` fields the generator reads. |
 | `GenerateOptions` | type | `{ templateRoot?, templateId? }` — template hooks (not read by the stub yet). |
 | `GeneratedTree`, `GeneratedTreeMeta` | types | `{ files: Record<path, content>, meta: { generator, slug, templateId? } }`. |
 
 ## Input contract
 
-`generate` takes a `GeneratorPlan` (`{ spec: GeneratorSpec }`) rather than a concrete `AppPlan`,
-because the planner (T002) lands in parallel. `AppPlan` is expected to carry the normalized
-`AppSpec` as `spec`, so it satisfies this shape structurally; once it exists, the parameter can be
-narrowed to `AppPlan` (or `GeneratorPlan` can extend it) without changing callers.
+`generate` takes the Planner stage's `AppPlan` from `@aaf/core` unchanged:
+
+```ts
+import { normalizeSpec, planApp } from '@aaf/core';
+import { generate } from '@aaf/generator';
+
+const tree = await generate(await planApp(normalizeSpec(input)));
+```
+
+The stub reads only `plan.app` (`name`, `slug`, `description`) and `plan.modules` (titles and
+kinds, listed as README features). It **ignores `plan.routes`** (and `entities`, `stack`, `files`)
+for now — rendering routes / the file manifest arrives with template support.
 
 ## Stub output
 
 | Path | Content |
 |------|---------|
-| `README.md` | App name, description, feature list, getting-started commands |
-| `package.json` | `name` = spec slug; scripts `typecheck`, `build`, `start` |
+| `README.md` | `plan.app.name`, description, one feature line per `plan.modules` entry, getting-started commands |
+| `package.json` | `name` = `plan.app.slug`; scripts `typecheck`, `build`, `start` |
 | `tsconfig.json` | Strict NodeNext config, `src` → `dist` |
 | `src/index.ts` | Logs the app name |
 | `.gitignore` | `node_modules`, `dist` |

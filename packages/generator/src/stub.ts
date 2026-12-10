@@ -1,6 +1,10 @@
-import type { GeneratedTree, GenerateOptions, GeneratorPlan, GeneratorSpec } from './types.js';
+import type { AppPlan, PlanModule } from '@aaf/core';
+
+import type { GeneratedTree, GenerateOptions } from './types.js';
 
 export const STUB_GENERATOR_ID = 'stub';
+
+type PlanApp = AppPlan['app'];
 
 const TSCONFIG = `${JSON.stringify(
   {
@@ -21,17 +25,17 @@ const TSCONFIG = `${JSON.stringify(
 /**
  * Placeholder generator: emits a tiny, deterministic TypeScript project so the
  * pipeline / CLI can integrate before templates (T006) are wired in.
+ *
+ * Reads only `plan.app` and `plan.modules` (titles/kinds for the README);
+ * routes, entities, stack and the file manifest are ignored for now.
  */
-export function generateStubTree(
-  plan: GeneratorPlan,
-  options: GenerateOptions = {},
-): GeneratedTree {
-  const { spec } = plan;
+export function generateStubTree(plan: AppPlan, options: GenerateOptions = {}): GeneratedTree {
+  const { app, modules } = plan;
   const files: Record<string, string> = {
     '.gitignore': 'node_modules\ndist\n',
-    'README.md': renderReadme(spec),
-    'package.json': renderPackageJson(spec),
-    'src/index.ts': renderIndex(spec),
+    'README.md': renderReadme(app, modules),
+    'package.json': renderPackageJson(app),
+    'src/index.ts': renderIndex(app),
     'tsconfig.json': TSCONFIG,
   };
 
@@ -39,18 +43,18 @@ export function generateStubTree(
     files,
     meta: {
       generator: STUB_GENERATOR_ID,
-      slug: spec.slug,
+      slug: app.slug,
       ...(options.templateId !== undefined && { templateId: options.templateId }),
     },
   };
 }
 
-function renderReadme(spec: GeneratorSpec): string {
-  const lines = [`# ${spec.name}`, '', spec.description, ''];
-  if (spec.features.length > 0) {
+function renderReadme(app: PlanApp, modules: readonly PlanModule[]): string {
+  const lines = [`# ${app.name}`, '', app.description, ''];
+  if (modules.length > 0) {
     lines.push('## Features', '');
-    for (const feature of spec.features) {
-      lines.push(`- **${feature.title}** (${feature.priority})`);
+    for (const module of modules) {
+      lines.push(`- **${module.title}** (${module.kind})`);
     }
     lines.push('');
   }
@@ -69,12 +73,12 @@ function renderReadme(spec: GeneratorSpec): string {
   return lines.join('\n');
 }
 
-function renderPackageJson(spec: GeneratorSpec): string {
+function renderPackageJson(app: PlanApp): string {
   const pkg = {
-    name: spec.slug,
+    name: app.slug,
     version: '0.1.0',
     private: true,
-    description: spec.description,
+    description: app.description,
     type: 'module',
     scripts: {
       typecheck: 'tsc --noEmit',
@@ -88,9 +92,9 @@ function renderPackageJson(spec: GeneratorSpec): string {
   return `${JSON.stringify(pkg, null, 2)}\n`;
 }
 
-function renderIndex(spec: GeneratorSpec): string {
+function renderIndex(app: PlanApp): string {
   return [
-    `const appName = ${JSON.stringify(spec.name)};`,
+    `const appName = ${JSON.stringify(app.name)};`,
     '',
     'console.log(`${appName} is running.`);',
     '',
