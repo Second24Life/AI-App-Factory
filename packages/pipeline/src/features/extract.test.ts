@@ -450,6 +450,50 @@ describe('RulesFeatureExtractor — match table (true / false positives)', () =>
       expectEntities: ['Comment'],
       expectFeatureIds: ['manage-comments'],
     },
+    // и/или after a non-list head does not keep genitives negated
+    {
+      prompt: 'без авторизации, список постов и комментариев',
+      expectEntities: ['Post', 'Comment'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-posts', 'manage-comments'],
+    },
+    {
+      prompt: 'без лайков, много постов и заметок',
+      expectEntities: ['Post', 'Note'],
+      expectFeatureIds: ['manage-posts', 'manage-notes'],
+    },
+    {
+      prompt: 'без авторизации, учёт задач и заметок',
+      expectEntities: ['Task', 'Note'],
+      expectAuth: false,
+      expectFeatureIds: ['manage-tasks', 'manage-notes'],
+    },
+    {
+      prompt: 'без лайков, комментариев, поиска и постов',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments', 'search', 'manage-posts'],
+    },
+    // «ни X»
+    {
+      prompt: 'без лайков, ни комментариев',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'ни комментариев, ни лайков',
+      expectEntities: [],
+      forbidFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'нижний блок с комментариями',
+      expectEntities: ['Comment'],
+      expectFeatureIds: ['manage-comments'],
+    },
+    {
+      prompt: 'никто не отменяет комментарии',
+      expectEntities: ['Comment'],
+      expectFeatureIds: ['manage-comments'],
+    },
   ];
 
   for (const row of cases) {

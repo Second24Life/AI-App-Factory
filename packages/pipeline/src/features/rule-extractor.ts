@@ -209,7 +209,8 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
   for (let i = wordMatches.length - 1; i >= 0; i--) {
     const wordMatch = wordMatches[i]!;
     const cue = wordMatch[0]!.toLowerCase();
-    if (!/^(?:без|нет|without|no|not)$/iu.test(cue)) continue;
+    // Whole-word cues only — «нижний» / «никто» are single tokens, not «ни».
+    if (!/^(?:без|нет|ни|without|no|not)$/iu.test(cue)) continue;
 
     const cueEnd = (wordMatch.index ?? 0) + wordMatch[0]!.length;
     const betweenText = clause.slice(cueEnd);
@@ -227,7 +228,7 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
       betweenWords = betweenWords.slice(2);
     }
 
-    const isRu = cue === 'без' || cue === 'нет';
+    const isRu = cue === 'без' || cue === 'нет' || cue === 'ни';
     const isEn = cue === 'without' || cue === 'no' || cue === 'not';
 
     if (isEn) {
@@ -240,7 +241,7 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
     if (isRu) {
       if (!isNegationGap(betweenWords)) continue;
 
-      // No comma: first «без/нет» object (+ «и»-joined genitives).
+      // No comma: first «без/нет/ни» object (+ «и»-joined genitives).
       if (!/,/.test(betweenText)) {
         // «без X и Y_nominative» — nominative after «и» leaves the span.
         if (betweenWords.some((word) => LIST_CONJUNCTIONS.has(word)) && ruCase === 'nominative') {
@@ -250,7 +251,7 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
       }
 
       // After a comma: genitive continues only as a direct list item
-      // (right after «,» or «и»/«или», bridges only) — not «список постов».
+      // (right after «,» or «и»/«или» when the comma-segment starts with a list item).
       if (ruCase === 'genitive' && isDirectRuListContinuation(betweenText)) return true;
       continue;
     }
@@ -259,29 +260,51 @@ function isPreNegated(text: string, matchIndex: number, ruCase: RuMorphCase): bo
 }
 
 /**
- * After a comma under «без»/«нет», the match is a continued list item only when
- * it sits directly after the last comma or after «и»/«или» (bridge words only).
- * So «без лайков, комментариев и поиска» stays negated, but
- * «без авторизации, список постов» does not.
+ * After a comma under «без»/«нет»/«ни», the match continues the negated list only when
+ * it sits directly after that comma (bridges only), or after «и»/«или» **and** the first
+ * content word after the comma is itself a genitive catalog list item (not «список»/«много»).
  */
 function isDirectRuListContinuation(betweenText: string): boolean {
   const lastComma = betweenText.lastIndexOf(',');
   const afterComma = lastComma === -1 ? betweenText : betweenText.slice(lastComma + 1);
   const words = (afterComma.match(/[\p{L}\p{N}]+/gu) ?? []).map((word) => word.toLowerCase());
 
+  let start = 0;
+  while (start < words.length && NEGATION_BRIDGES.has(words[start]!)) start++;
+  const rest = words.slice(start);
+
   // «, комментариев» — nothing (or only bridges) between comma and match
-  if (words.every((word) => NEGATION_BRIDGES.has(word))) return true;
+  if (rest.length === 0) return true;
 
-  // «, комментариев и поиска» — match immediately after last и/или
+  const first = rest[0]!;
+  // «, список постов и комментариев» — head noun is not a negated list item
+  if (!isGenitiveCatalogWord(first)) return false;
+
+  // «, комментариев и поиска» / «, комментариев, поиска и постов» (last comma segment)
   let lastConj = -1;
-  for (let i = 0; i < words.length; i++) {
-    if (words[i] === 'и' || words[i] === 'или' || words[i] === 'либо') lastConj = i;
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === 'и' || rest[i] === 'или' || rest[i] === 'либо') lastConj = i;
   }
-  if (lastConj >= 0) {
-    const afterConj = words.slice(lastConj + 1);
-    if (afterConj.every((word) => NEGATION_BRIDGES.has(word))) return true;
-  }
+  if (lastConj < 0) return false;
 
+  const afterConj = rest.slice(lastConj + 1);
+  return afterConj.every((word) => NEGATION_BRIDGES.has(word));
+}
+
+/** True when `word` matches a catalog pattern marked `ruCase: 'genitive'`. */
+function isGenitiveCatalogWord(word: string): boolean {
+  for (const rule of FEATURE_RULES) {
+    for (const pattern of rule.patterns) {
+      if (patternRuCase(pattern) !== 'genitive') continue;
+      if (patternRe(pattern).test(word)) return true;
+    }
+  }
+  for (const rule of ENTITY_RULES) {
+    for (const pattern of rule.patterns) {
+      if (patternRuCase(pattern) !== 'genitive') continue;
+      if (patternRe(pattern).test(word)) return true;
+    }
+  }
   return false;
 }
 

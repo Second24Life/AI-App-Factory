@@ -134,10 +134,12 @@ function renderDataModule(entity: CodegenEntity, contract: CodegenContract): str
     contract.hasApi
       ? [
           `  const base = (import.meta.env.VITE_API_BASE as string | undefined)?.trim().toLowerCase();`,
-          `  // Default: talk to the API (relative URL → Vite /api proxy). Explicit mock only.`,
+          `  // API companion in the plan → relative /api (Vite proxy) by default.`,
+          `  // VITE_API_BASE=mock forces the local store; absolute URL uses CORS.`,
           `  return base !== 'mock';`,
         ].join('\n')
-      : `  return false;`,
+      : `  // No API companion (vite-react only) → always mock so \`npm run dev\` works offline.`,
+    `  return false;`,
     `}`,
     '',
     `export async function list${entity.name}(): Promise<${entity.name}[]> {`,
@@ -932,19 +934,24 @@ export function enhanceViteReactReadme(readme: string, contract: CodegenContract
   const lines = ['## Data layer', ''];
   if (contract.hasApi) {
     lines.push(
-      'Pages talk to `src/data/*` → typed `src/api/client.ts` by default (relative `/api/...`).',
+      'This plan includes an API companion: pages use `src/api/client.ts` with a **relative**',
+      '`/api/...` base by default (Vite proxies to `VITE_API_PROXY_TARGET`, default',
+      '`http://localhost:3000`).',
       '',
-      '- **Default (unset `VITE_API_BASE`):** relative base; Vite proxies `/api` and `/health` to',
-      '  `VITE_API_PROXY_TARGET` (default `http://localhost:3000`).',
+      '- **Unset / empty `VITE_API_BASE`:** relative `/api` via the dev proxy.',
       '- **`VITE_API_BASE=mock`:** local mock store + stub login (no HTTP).',
-      '- **`VITE_API_BASE=http://host:port`:** direct cross-origin calls (API CORS via `CORS_ORIGIN`, default `*`).',
+      '- **`VITE_API_BASE=http://host:port`:** direct cross-origin calls (API `CORS_ORIGIN`, default `*`).',
       '',
       'Login calls `register` then `login`. Only HTTP **409** / "already registered" is ignored;',
       'other register errors show the API `error` string (not raw JSON).',
       '',
     );
   } else {
-    lines.push('Pages use the local mock store under `src/mock/`.', '');
+    lines.push(
+      'UI-only plan (no API companion): pages use the local mock store under `src/mock/`',
+      'so `npm run dev` works out of the box. There is no generated API client.',
+      '',
+    );
   }
   const block = `${lines.join('\n')}\n`;
   const marker = '\n## Requirements\n';

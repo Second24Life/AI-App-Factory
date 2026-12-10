@@ -352,4 +352,31 @@ describe('vite-react codegen', () => {
     assert.doesNotMatch(login, /api\.login/);
     assert.equal(tree.files['src/api/client.ts'], undefined);
   });
+
+  it('vite-react without API companion defaults to mock (no client / always-local data)', async () => {
+    const plan = await planFrom(['Manage notes'], { api: false, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    assert.equal(tree.files['src/api/client.ts'], undefined);
+    assert.doesNotMatch(tree.files['vite.config.ts'] ?? '', /proxy/);
+    const data = tree.files['src/data/notes.ts'] ?? '';
+    assert.match(data, /return false;/);
+    assert.match(data, /No API companion/);
+    assert.match(tree.files['README.md'] ?? '', /UI-only plan/);
+    assert.match(tree.files['README.md'] ?? '', /mock store/);
+  });
+
+  it('vite-react with API companion defaults to remote proxy unless VITE_API_BASE=mock', async () => {
+    const plan = await planFrom(['Manage notes'], { api: true, ui: true });
+    const tree = await generate(
+      { ...plan, templateId: 'vite-react' },
+      { templateRoot: templatesRoot, templateId: 'vite-react' },
+    );
+    assert.ok(tree.files['src/api/client.ts']);
+    assert.match(tree.files['src/data/notes.ts'] ?? '', /base !== 'mock'/);
+    assert.match(tree.files['vite.config.ts'] ?? '', /VITE_API_PROXY_TARGET/);
+    assert.match(tree.files['README.md'] ?? '', /API companion/);
+  });
 });

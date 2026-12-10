@@ -76,10 +76,11 @@ source files. No LLM is called; a future real LLM can sit behind a flag later.
   fields (type-appropriate samples) — not a hardcoded `{ title: 'Hello' }`.
 - `node-api` CORS: `OPTIONS` → 204; `Access-Control-Allow-Origin` from `CORS_ORIGIN`
   (default `*`) on all responses including errors. Register conflict → **409**.
-- `vite-react` defaults to the API via relative `/api` (Vite proxy,
-  `VITE_API_PROXY_TARGET`, default `http://localhost:3000`). Explicit
-  `VITE_API_BASE=mock` keeps the local store/stub login. Login ignores only register
-  **409** / "already registered" and shows the API `error` string (not raw JSON).
+- `vite-react` **without** an API companion (`plan.api` / HTTP stack off): mock store by
+  default so `npm run dev` works offline. **With** an API companion: relative `/api`
+  via Vite proxy (`VITE_API_PROXY_TARGET`, default `http://localhost:3000`);
+  `VITE_API_BASE=mock` forces the local store. Login ignores only register **409** /
+  "already registered" and shows the API `error` string (not raw JSON).
 - Modules with `kind: 'feature'` (e.g. `search`, `file-upload`) become **TODO** entries in
   README + `plan-manifest.json` `codegen.featureTodos` — never fake entities.
 - Identifiers: Cyrillic transliteration / safe fallbacks; display labels kept and escaped
