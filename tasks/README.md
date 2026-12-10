@@ -40,7 +40,7 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T013](./T013-entity-feature-codegen.md) | Entity / feature codegen into templates | Cursor | T011 | done |
 | [T014](./T014-comments-entity-mapping.md) | Intake: map «комментарии»/comments to Comment entity | Cursor | T010 | done |
 | [T015](./T015-polish-codegen-intake.md) | Polish codegen + intake leftovers (T013/T014) | Cursor | T013, T014 | done |
-| [T017](./T017-entity-relations.md) | Entity relations in intake and codegen | Cursor | T015 | in_progress |
+| [T017](./T017-entity-relations.md) | Entity relations in intake and codegen | Cursor | T015 | review |
 
 \*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.
 

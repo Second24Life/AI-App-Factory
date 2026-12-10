@@ -4,7 +4,7 @@
 id: T017
 title: Entity relations in intake and codegen
 agent: cursor
-status: in_progress
+status: review
 assignee: cursor
 dependencies: [T015]
 owns:
@@ -70,7 +70,7 @@ Real LLM; CLI flags; validation/fix-loop package work (T016); merging this PR.
 
 ## Report
 
-- **PR:** _(filled after open)_
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/20
 - **Summary:** Belongs-to relations via `CATALOG_RELATIONS` / planner; node-api FK+nested+cascade; vite parent select + detail children + mock seed.
 - **Blocked by:** none
 - **Notes for orchestrator:** Parallel T016 owns validate→fix loop — this PR avoids CLI flags and validator modules. Example prompt: `блог: посты и комментарии` → Comment.postId + nested `/api/posts/:postId/comments`.
