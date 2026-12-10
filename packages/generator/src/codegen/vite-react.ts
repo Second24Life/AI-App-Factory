@@ -1,0 +1,920 @@
+import { escapeTsString } from './identifiers.js';
+import { renderInterfaceFields, tsTypeFor, writableFields } from './ts-types.js';
+import type { CodegenContract, CodegenEntity, CodegenField } from './types.js';
+
+/**
+ * Overlay entity/auth UI files onto a substituted vite-react template tree.
+ * Mutates `files` in place.
+ */
+export function applyViteReactCodegen(
+  files: Record<string, string>,
+  contract: CodegenContract,
+  app: { name: string; description: string },
+): void {
+  if (contract.crudEntities.length === 0 && !contract.hasAuth) {
+    return;
+  }
+
+  for (const entity of contract.crudEntities) {
+    files[`src/models/${entity.plural}.ts`] = renderModel(entity);
+    files[`src/mock/${entity.plural}-store.ts`] = renderMockStore(entity);
+    files[`src/data/${entity.plural}.ts`] = renderDataModule(entity, contract);
+    files[`src/pages/${entity.name}ListPage.tsx`] = renderListPage(entity);
+    files[`src/pages/${entity.name}FormPage.tsx`] = renderFormPage(entity);
+  }
+
+  if (contract.hasAuth) {
+    files['src/auth/session.ts'] = renderAuthSession();
+    files['src/pages/LoginPage.tsx'] = renderLoginPage();
+  }
+
+  if (contract.hasApi) {
+    files['src/api/client.ts'] = renderApiClient(contract);
+  }
+
+  files['src/App.tsx'] = renderApp(contract, app);
+  files['src/index.css'] = renderCss();
+
+  if (files['README.md'] !== undefined) {
+    files['README.md'] = enhanceViteReactReadme(files['README.md'], contract);
+  }
+}
+
+function renderModel(entity: CodegenEntity): string {
+  const createFields = writableFields(entity.fields);
+  return [
+    `/** ${entity.label} model (generated). */`,
+    '',
+    `export interface ${entity.name} {`,
+    renderInterfaceFields(entity.fields),
+    `}`,
+    '',
+    `export interface ${entity.name}Input {`,
+    renderInterfaceFields(
+      createFields.length > 0
+        ? createFields
+        : [{ name: 'title', type: 'string', required: true, label: 'title' }],
+    ),
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderMockStore(entity: CodegenEntity): string {
+  const createFields = writableFields(entity.fields);
+  const hasUpdatedAt = entity.fields.some((f) => f.name === 'updatedAt');
+  const hasCreatedAt = entity.fields.some((f) => f.name === 'createdAt');
+
+  return [
+    `import type { ${entity.name}, ${entity.name}Input } from '../models/${entity.plural}';`,
+    '',
+    `let items: ${entity.name}[] = [];`,
+    `let seq = 1;`,
+    '',
+    `export function list${entity.name}(): ${entity.name}[] {`,
+    `  return items.map((item) => ({ ...item }));`,
+    `}`,
+    '',
+    `export function get${entity.name}(id: string): ${entity.name} | undefined {`,
+    `  const found = items.find((item) => item.id === id);`,
+    `  return found ? { ...found } : undefined;`,
+    `}`,
+    '',
+    `export function create${entity.name}(input: ${entity.name}Input): ${entity.name} {`,
+    `  const now = new Date().toISOString();`,
+    `  const item: ${entity.name} = {`,
+    `    id: String(seq++),`,
+    ...createFields.map((f) => `    ${f.name}: input.${f.name},`),
+    ...(hasCreatedAt ? [`    createdAt: now,`] : []),
+    ...(hasUpdatedAt ? [`    updatedAt: now,`] : []),
+    `  };`,
+    `  items = [...items, item];`,
+    `  return { ...item };`,
+    `}`,
+    '',
+    `export function update${entity.name}(id: string, input: ${entity.name}Input): ${entity.name} | undefined {`,
+    `  const index = items.findIndex((item) => item.id === id);`,
+    `  if (index < 0) return undefined;`,
+    `  const existing = items[index]!;`,
+    `  const next: ${entity.name} = {`,
+    `    ...existing,`,
+    ...createFields.map((f) => `    ${f.name}: input.${f.name},`),
+    ...(hasUpdatedAt ? [`    updatedAt: new Date().toISOString(),`] : []),
+    `  };`,
+    `  items = items.map((item, i) => (i === index ? next : item));`,
+    `  return { ...next };`,
+    `}`,
+    '',
+    `export function delete${entity.name}(id: string): boolean {`,
+    `  const before = items.length;`,
+    `  items = items.filter((item) => item.id !== id);`,
+    `  return items.length < before;`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderDataModule(entity: CodegenEntity, contract: CodegenContract): string {
+  const apiImports = contract.hasApi
+    ? [
+        `import * as api from '../api/client';`,
+        contract.hasAuth ? `import { loadSession } from '../auth/session';` : undefined,
+      ].filter((line): line is string => line !== undefined)
+    : [];
+
+  return [
+    `import type { ${entity.name}, ${entity.name}Input } from '../models/${entity.plural}';`,
+    `import * as mock from '../mock/${entity.plural}-store';`,
+    ...apiImports,
+    '',
+    `function useRemoteApi(): boolean {`,
+    contract.hasApi
+      ? [
+          `  const base = import.meta.env.VITE_API_BASE;`,
+          `  return typeof base === 'string' && base.trim() !== '';`,
+        ].join('\n')
+      : `  return false;`,
+    `}`,
+    '',
+    `export async function list${entity.name}(): Promise<${entity.name}[]> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.list${entity.name}();`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.list${entity.name}();`,
+    `}`,
+    '',
+    `export async function get${entity.name}(id: string): Promise<${entity.name} | undefined> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.get${entity.name}(id);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.get${entity.name}(id);`,
+    `}`,
+    '',
+    `export async function create${entity.name}(input: ${entity.name}Input): Promise<${entity.name}> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.create${entity.name}(input);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.create${entity.name}(input);`,
+    `}`,
+    '',
+    `export async function update${entity.name}(`,
+    `  id: string,`,
+    `  input: ${entity.name}Input,`,
+    `): Promise<${entity.name} | undefined> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    return api.update${entity.name}(id, input);`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.update${entity.name}(id, input);`,
+    `}`,
+    '',
+    `export async function delete${entity.name}(id: string): Promise<boolean> {`,
+    ...(contract.hasApi
+      ? [
+          `  if (useRemoteApi()) {`,
+          ...(contract.hasAuth
+            ? [
+                `    const session = loadSession();`,
+                `    api.configureApiClient({ token: session?.token ?? null });`,
+              ]
+            : []),
+          `    await api.delete${entity.name}(id);`,
+          `    return true;`,
+          `  }`,
+        ]
+      : []),
+    `  return mock.delete${entity.name}(id);`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderListPage(entity: CodegenEntity): string {
+  const titleField =
+    entity.fields.find((f) => f.name === 'title') ??
+    entity.fields.find((f) => f.type === 'string' || f.type === 'text') ??
+    entity.fields[0]!;
+
+  return [
+    `import { useEffect, useState } from 'react';`,
+    '',
+    `import {`,
+    `  delete${entity.name},`,
+    `  list${entity.name},`,
+    `} from '../data/${entity.plural}';`,
+    `import type { ${entity.name} } from '../models/${entity.plural}';`,
+    '',
+    `export interface ${entity.name}ListPageProps {`,
+    `  onCreate: () => void;`,
+    `  onEdit: (id: string) => void;`,
+    `}`,
+    '',
+    `export function ${entity.name}ListPage({ onCreate, onEdit }: ${entity.name}ListPageProps) {`,
+    `  const [items, setItems] = useState<${entity.name}[]>([]);`,
+    `  const [error, setError] = useState<string | null>(null);`,
+    '',
+    `  async function refresh(): Promise<void> {`,
+    `    try {`,
+    `      setItems(await list${entity.name}());`,
+    `      setError(null);`,
+    `    } catch (err) {`,
+    `      setError(err instanceof Error ? err.message : 'Failed to load');`,
+    `    }`,
+    `  }`,
+    '',
+    `  useEffect(() => {`,
+    `    void refresh();`,
+    `  }, []);`,
+    '',
+    `  async function onDelete(id: string): Promise<void> {`,
+    `    await delete${entity.name}(id);`,
+    `    await refresh();`,
+    `  }`,
+    '',
+    `  return (`,
+    `    <section>`,
+    `      <header className="row">`,
+    `        <h2>{${escapeTsString(entity.pluralLabel)}}</h2>`,
+    `        <button type="button" onClick={onCreate}>`,
+    `          New`,
+    `        </button>`,
+    `      </header>`,
+    `      {error !== null ? <p className="error">{error}</p> : null}`,
+    `      {items.length === 0 ? (`,
+    `        <p className="muted">No {${escapeTsString(entity.pluralLabel)}} yet.</p>`,
+    `      ) : (`,
+    `        <ul className="list">`,
+    `          {items.map((item) => (`,
+    `            <li key={item.id} className="row">`,
+    `              <button type="button" className="link" onClick={() => onEdit(item.id)}>`,
+    `                {String(item.${titleField.name})}`,
+    `              </button>`,
+    `              <button type="button" onClick={() => void onDelete(item.id)}>`,
+    `                Delete`,
+    `              </button>`,
+    `            </li>`,
+    `          ))}`,
+    `        </ul>`,
+    `      )}`,
+    `    </section>`,
+    `  );`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderFormPage(entity: CodegenEntity): string {
+  const fields = writableFields(entity.fields);
+  const formFields =
+    fields.length > 0
+      ? fields
+      : [{ name: 'title', type: 'string' as const, required: true, label: 'title' }];
+
+  const existingFields = formFields
+    .map((f) => `        ${f.name}: existing.${f.name}${f.required ? '' : ' ?? undefined'},`)
+    .join('\n');
+
+  const inputs = formFields.map((f) => renderFormInput(f)).join('\n');
+
+  return [
+    `import { useEffect, useState, type FormEvent } from 'react';`,
+    '',
+    `import {`,
+    `  create${entity.name},`,
+    `  get${entity.name},`,
+    `  update${entity.name},`,
+    `} from '../data/${entity.plural}';`,
+    `import type { ${entity.name}Input } from '../models/${entity.plural}';`,
+    '',
+    `export interface ${entity.name}FormPageProps {`,
+    `  id: string | null;`,
+    `  onDone: () => void;`,
+    `  onCancel: () => void;`,
+    `}`,
+    '',
+    `function blank${entity.name}Input(): ${entity.name}Input {`,
+    `  return {`,
+    ...formFields.map((f) => `    ${f.name}: ${defaultInputValue(f)},`),
+    `  };`,
+    `}`,
+    '',
+    `export function ${entity.name}FormPage({ id, onDone, onCancel }: ${entity.name}FormPageProps) {`,
+    `  const [form, setForm] = useState<${entity.name}Input>(() => blank${entity.name}Input());`,
+    `  const [error, setError] = useState<string | null>(null);`,
+    `  const [ready, setReady] = useState(id === null);`,
+    '',
+    `  useEffect(() => {`,
+    `    if (id === null) {`,
+    `      setForm(blank${entity.name}Input());`,
+    `      setReady(true);`,
+    `      return;`,
+    `    }`,
+    `    void get${entity.name}(id)`,
+    `      .then((existing) => {`,
+    `        if (!existing) {`,
+    `          setError('Item not found');`,
+    `          setReady(true);`,
+    `          return;`,
+    `        }`,
+    `        setForm({`,
+    existingFields,
+    `        });`,
+    `        setReady(true);`,
+    `      })`,
+    `      .catch((err: unknown) => {`,
+    `        setError(err instanceof Error ? err.message : 'Failed to load');`,
+    `        setReady(true);`,
+    `      });`,
+    `  }, [id]);`,
+    '',
+    `  async function onSubmit(event: FormEvent): Promise<void> {`,
+    `    event.preventDefault();`,
+    ...formFields
+      .filter((f) => f.required && tsTypeFor(f.type) === 'string')
+      .map(
+        (f) =>
+          `    if (typeof form.${f.name} !== 'string' || form.${f.name}.trim() === '') {\n      setError(${escapeTsString(`${f.label} is required`)});\n      return;\n    }`,
+      ),
+    `    try {`,
+    `      if (id === null) {`,
+    `        await create${entity.name}(form);`,
+    `      } else {`,
+    `        const updated = await update${entity.name}(id, form);`,
+    `        if (!updated) {`,
+    `          setError('Item not found');`,
+    `          return;`,
+    `        }`,
+    `      }`,
+    `      onDone();`,
+    `    } catch (err) {`,
+    `      setError(err instanceof Error ? err.message : 'Save failed');`,
+    `    }`,
+    `  }`,
+    '',
+    `  if (!ready) {`,
+    `    return (`,
+    `      <section>`,
+    `        <p className="muted">Loading…</p>`,
+    `      </section>`,
+    `    );`,
+    `  }`,
+    '',
+    `  return (`,
+    `    <section>`,
+    `      <h2>`,
+    `        {id === null ? 'Create' : 'Edit'} {${escapeTsString(entity.label)}}`,
+    `      </h2>`,
+    `      <form onSubmit={(event) => void onSubmit(event)} className="stack">`,
+    inputs,
+    `        {error !== null ? <p className="error">{error}</p> : null}`,
+    `        <div className="row">`,
+    `          <button type="submit">Save</button>`,
+    `          <button type="button" onClick={onCancel}>`,
+    `            Cancel`,
+    `          </button>`,
+    `        </div>`,
+    `      </form>`,
+    `    </section>`,
+    `  );`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function defaultInputValue(field: CodegenField): string {
+  switch (tsTypeFor(field.type)) {
+    case 'number':
+      return '0';
+    case 'boolean':
+      return 'false';
+    default:
+      return "''";
+  }
+}
+
+function renderFormInput(field: CodegenField): string {
+  if (field.type === 'boolean') {
+    return [
+      `        <label className="row">`,
+      `          <input`,
+      `            type="checkbox"`,
+      `            checked={Boolean(form.${field.name})}`,
+      `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.checked })}`,
+      `          />`,
+      `          {${escapeTsString(field.label)}}`,
+      `        </label>`,
+    ].join('\n');
+  }
+  if (field.type === 'number') {
+    return [
+      `        <label>`,
+      `          {${escapeTsString(field.label)}}`,
+      `          <input`,
+      `            type="number"`,
+      `            value={Number(form.${field.name} ?? 0)}`,
+      `            onChange={(event) => setForm({ ...form, ${field.name}: Number(event.target.value) })}`,
+      `            required={${field.required}}`,
+      `          />`,
+      `        </label>`,
+    ].join('\n');
+  }
+  if (field.type === 'text') {
+    return [
+      `        <label>`,
+      `          {${escapeTsString(field.label)}}`,
+      `          <textarea`,
+      `            value={String(form.${field.name} ?? '')}`,
+      `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
+      `            required={${field.required}}`,
+      `            rows={4}`,
+      `          />`,
+      `        </label>`,
+    ].join('\n');
+  }
+  return [
+    `        <label>`,
+    `          {${escapeTsString(field.label)}}`,
+    `          <input`,
+    `            type="text"`,
+    `            value={String(form.${field.name} ?? '')}`,
+    `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
+    `            required={${field.required}}`,
+    `          />`,
+    `        </label>`,
+  ].join('\n');
+}
+
+function renderAuthSession(): string {
+  return [
+    `const TOKEN_KEY = 'aaf_auth_token';`,
+    `const EMAIL_KEY = 'aaf_auth_email';`,
+    '',
+    `export interface AuthSession {`,
+    `  token: string;`,
+    `  email: string;`,
+    `}`,
+    '',
+    `export function loadSession(): AuthSession | null {`,
+    `  const token = localStorage.getItem(TOKEN_KEY);`,
+    `  const email = localStorage.getItem(EMAIL_KEY);`,
+    `  if (!token || !email) return null;`,
+    `  return { token, email };`,
+    `}`,
+    '',
+    `export function saveSession(session: AuthSession): void {`,
+    `  localStorage.setItem(TOKEN_KEY, session.token);`,
+    `  localStorage.setItem(EMAIL_KEY, session.email);`,
+    `}`,
+    '',
+    `export function clearSession(): void {`,
+    `  localStorage.removeItem(TOKEN_KEY);`,
+    `  localStorage.removeItem(EMAIL_KEY);`,
+    `}`,
+    '',
+    `/** Stub login — accepts any non-empty email/password and stores a fake token. */`,
+    `export function stubLogin(email: string, password: string): AuthSession | { error: string } {`,
+    `  if (email.trim() === '' || !email.includes('@')) {`,
+    `    return { error: 'Valid email is required' };`,
+    `  }`,
+    `  if (password.trim() === '') {`,
+    `    return { error: 'Password is required' };`,
+    `  }`,
+    `  const session = { token: \`stub-\${Date.now()}\`, email: email.trim().toLowerCase() };`,
+    `  saveSession(session);`,
+    `  return session;`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderLoginPage(): string {
+  return [
+    `import { useState, type FormEvent } from 'react';`,
+    '',
+    `import { stubLogin, type AuthSession } from '../auth/session';`,
+    '',
+    `export interface LoginPageProps {`,
+    `  onSuccess: (session: AuthSession) => void;`,
+    `}`,
+    '',
+    `export function LoginPage({ onSuccess }: LoginPageProps) {`,
+    `  const [email, setEmail] = useState('');`,
+    `  const [password, setPassword] = useState('');`,
+    `  const [error, setError] = useState<string | null>(null);`,
+    '',
+    `  function onSubmit(event: FormEvent): void {`,
+    `    event.preventDefault();`,
+    `    const result = stubLogin(email, password);`,
+    `    if ('error' in result) {`,
+    `      setError(result.error);`,
+    `      return;`,
+    `    }`,
+    `    onSuccess(result);`,
+    `  }`,
+    '',
+    `  return (`,
+    `    <section>`,
+    `      <h2>Login</h2>`,
+    `      <form onSubmit={onSubmit} className="stack">`,
+    `        <label>`,
+    `          Email`,
+    `          <input`,
+    `            type="email"`,
+    `            value={email}`,
+    `            onChange={(event) => setEmail(event.target.value)}`,
+    `            required`,
+    `          />`,
+    `        </label>`,
+    `        <label>`,
+    `          Password`,
+    `          <input`,
+    `            type="password"`,
+    `            value={password}`,
+    `            onChange={(event) => setPassword(event.target.value)}`,
+    `            required`,
+    `          />`,
+    `        </label>`,
+    `        {error !== null ? <p className="error">{error}</p> : null}`,
+    `        <button type="submit">Sign in</button>`,
+    `      </form>`,
+    `      <p className="muted">Auth stub — any email/password works locally.</p>`,
+    `    </section>`,
+    `  );`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+function renderApiClient(contract: CodegenContract): string {
+  const entityTypes = contract.crudEntities
+    .map((e) => `import type { ${e.name}, ${e.name}Input } from '../models/${e.plural}';`)
+    .join('\n');
+
+  const methods = contract.crudEntities.flatMap((entity) => [
+    `export async function list${entity.name}(): Promise<${entity.name}[]> {`,
+    `  return apiFetch<${entity.name}[]>(\`/api/${entity.plural}\`);`,
+    `}`,
+    '',
+    `export async function get${entity.name}(id: string): Promise<${entity.name}> {`,
+    `  return apiFetch<${entity.name}>(\`/api/${entity.plural}/\${encodeURIComponent(id)}\`);`,
+    `}`,
+    '',
+    `export async function create${entity.name}(body: ${entity.name}Input): Promise<${entity.name}> {`,
+    `  return apiFetch<${entity.name}>(\`/api/${entity.plural}\`, { method: 'POST', body });`,
+    `}`,
+    '',
+    `export async function update${entity.name}(id: string, body: ${entity.name}Input): Promise<${entity.name}> {`,
+    `  return apiFetch<${entity.name}>(\`/api/${entity.plural}/\${encodeURIComponent(id)}\`, {`,
+    `    method: 'PATCH',`,
+    `    body,`,
+    `  });`,
+    `}`,
+    '',
+    `export async function delete${entity.name}(id: string): Promise<void> {`,
+    `  await apiFetch<null>(\`/api/${entity.plural}/\${encodeURIComponent(id)}\`, { method: 'DELETE' });`,
+    `}`,
+    '',
+  ]);
+
+  const authMethods = contract.hasAuth
+    ? [
+        `export async function login(email: string, password: string): Promise<{ token: string }> {`,
+        `  return apiFetch<{ token: string }>('/api/auth/login', {`,
+        `    method: 'POST',`,
+        `    body: { email, password },`,
+        `  });`,
+        `}`,
+        '',
+        `export async function register(email: string, password: string): Promise<unknown> {`,
+        `  return apiFetch('/api/auth/register', {`,
+        `    method: 'POST',`,
+        `    body: { email, password },`,
+        `  });`,
+        `}`,
+        '',
+      ]
+    : [];
+
+  return [
+    `/** Typed HTTP client for the companion API (generated). */`,
+    '',
+    entityTypes,
+    '',
+    `const DEFAULT_BASE = (import.meta.env.VITE_API_BASE as string | undefined) ?? 'http://localhost:3000';`,
+    '',
+    `export type ApiClientOptions = {`,
+    `  baseUrl?: string;`,
+    `  token?: string | null;`,
+    `};`,
+    '',
+    `let clientOptions: ApiClientOptions = {};`,
+    '',
+    `export function configureApiClient(options: ApiClientOptions): void {`,
+    `  clientOptions = { ...clientOptions, ...options };`,
+    `}`,
+    '',
+    `async function apiFetch<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {`,
+    `  const headers: Record<string, string> = { Accept: 'application/json' };`,
+    `  if (init.body !== undefined) headers['Content-Type'] = 'application/json';`,
+    `  if (clientOptions.token) headers.Authorization = \`Bearer \${clientOptions.token}\`;`,
+    `  const res = await fetch(\`\${clientOptions.baseUrl ?? DEFAULT_BASE}\${path}\`, {`,
+    `    method: init.method ?? 'GET',`,
+    `    headers,`,
+    `    body: init.body === undefined ? undefined : JSON.stringify(init.body),`,
+    `  });`,
+    `  if (!res.ok) {`,
+    `    const text = await res.text();`,
+    `    throw new Error(text || \`HTTP \${res.status}\`);`,
+    `  }`,
+    `  if (res.status === 204) return undefined as T;`,
+    `  return (await res.json()) as T;`,
+    `}`,
+    '',
+    ...authMethods,
+    ...methods,
+  ].join('\n');
+}
+
+function renderApp(contract: CodegenContract, app: { name: string; description: string }): string {
+  const imports: string[] = [`import { useState } from 'react';`];
+  if (contract.hasAuth) {
+    imports.push(
+      `import { clearSession, loadSession, type AuthSession } from './auth/session';`,
+      `import { LoginPage } from './pages/LoginPage';`,
+    );
+  }
+  for (const entity of contract.crudEntities) {
+    imports.push(`import { ${entity.name}FormPage } from './pages/${entity.name}FormPage';`);
+    imports.push(`import { ${entity.name}ListPage } from './pages/${entity.name}ListPage';`);
+  }
+
+  const viewUnion = [
+    "'home'",
+    ...(contract.hasAuth ? ["'login'"] : []),
+    ...contract.crudEntities.flatMap((e) => [
+      `'${e.plural}'`,
+      `'${e.plural}-create'`,
+      `'${e.plural}-edit'`,
+    ]),
+  ].join(' | ');
+
+  const navButtons = contract.crudEntities
+    .map(
+      (e) =>
+        `        <button type="button" className={view === '${e.plural}' || view.startsWith('${e.plural}-') ? 'active' : undefined} onClick={() => setView('${e.plural}')}>\n          {${escapeTsString(e.pluralLabel)}}\n        </button>`,
+    )
+    .join('\n');
+
+  const viewBodies = contract.crudEntities
+    .map((e) =>
+      [
+        `      {view === '${e.plural}' ? (`,
+        `        <${e.name}ListPage`,
+        `          onCreate={() => {`,
+        `            setEditId(null);`,
+        `            setView('${e.plural}-create');`,
+        `          }}`,
+        `          onEdit={(id) => {`,
+        `            setEditId(id);`,
+        `            setView('${e.plural}-edit');`,
+        `          }}`,
+        `        />`,
+        `      ) : null}`,
+        `      {view === '${e.plural}-create' || view === '${e.plural}-edit' ? (`,
+        `        <${e.name}FormPage`,
+        `          id={view === '${e.plural}-edit' ? editId : null}`,
+        `          onDone={() => setView('${e.plural}')}`,
+        `          onCancel={() => setView('${e.plural}')}`,
+        `        />`,
+        `      ) : null}`,
+      ].join('\n'),
+    )
+    .join('\n');
+
+  const authBlock = contract.hasAuth
+    ? [
+        `  const [session, setSession] = useState<AuthSession | null>(() => loadSession());`,
+        '',
+        `  if (view === 'login') {`,
+        `    return (`,
+        `      <main>`,
+        `        <h1>{${escapeTsString(app.name)}}</h1>`,
+        `        <LoginPage`,
+        `          onSuccess={(next) => {`,
+        `            setSession(next);`,
+        `            setView('home');`,
+        `          }}`,
+        `        />`,
+        `      </main>`,
+        `    );`,
+        `  }`,
+      ].join('\n')
+    : '';
+
+  const authNav = contract.hasAuth
+    ? [
+        `        {session ? (`,
+        `          <button`,
+        `            type="button"`,
+        `            onClick={() => {`,
+        `              clearSession();`,
+        `              setSession(null);`,
+        `              setView('home');`,
+        `            }}`,
+        `          >`,
+        `            Log out ({session.email})`,
+        `          </button>`,
+        `        ) : (`,
+        `          <button type="button" onClick={() => setView('login')}>`,
+        `            Login`,
+        `          </button>`,
+        `        )}`,
+      ].join('\n')
+    : '';
+
+  return [
+    ...imports,
+    '',
+    `type View = ${viewUnion};`,
+    '',
+    `export function App() {`,
+    `  const [view, setView] = useState<View>('home');`,
+    `  const [editId, setEditId] = useState<string | null>(null);`,
+    authBlock,
+    '',
+    `  return (`,
+    `    <main>`,
+    `      <h1>{${escapeTsString(app.name)}}</h1>`,
+    `      <p>{${escapeTsString(app.description)}}</p>`,
+    `      <nav className="row">`,
+    `        <button type="button" className={view === 'home' ? 'active' : undefined} onClick={() => setView('home')}>`,
+    `          Home`,
+    `        </button>`,
+    navButtons,
+    authNav,
+    `      </nav>`,
+    `      {view === 'home' ? (`,
+    `        <p className="muted">`,
+    contract.hasApi
+      ? `          Choose an entity above. Set VITE_API_BASE to use the typed API client; otherwise the local mock store is used.`
+      : `          Choose an entity above to manage records (local mock store).`,
+    `        </p>`,
+    `      ) : null}`,
+    viewBodies,
+    `    </main>`,
+    `  );`,
+    `}`,
+    '',
+  ].join('\n');
+}
+
+/** Document opt-in remote API usage for vite-react outputs. */
+export function enhanceViteReactReadme(readme: string, contract: CodegenContract): string {
+  if (!contract.hasApi && contract.crudEntities.length === 0) return readme;
+  const lines = ['## Data layer', ''];
+  if (contract.hasApi) {
+    lines.push(
+      'Pages talk to `src/data/*`, which uses the local mock store by default.',
+      'Set `VITE_API_BASE` (e.g. `http://localhost:3000`) to route the same pages through `src/api/client.ts`.',
+      '',
+    );
+  } else {
+    lines.push('Pages use the local mock store under `src/mock/`.', '');
+  }
+  const block = `${lines.join('\n')}\n`;
+  const marker = '\n## Requirements\n';
+  if (readme.includes(marker)) {
+    return readme.replace(marker, `\n${block}${marker.slice(1)}`);
+  }
+  const trimmed = readme.replace(/\s+$/, '');
+  return `${trimmed}\n\n${block}`;
+}
+
+function renderCss(): string {
+  return [
+    `:root {`,
+    `  font-family: "Segoe UI", "Helvetica Neue", sans-serif;`,
+    `  line-height: 1.5;`,
+    `  color: #14213d;`,
+    `  background: linear-gradient(160deg, #f7f3ea 0%, #e7eef7 55%, #f3ebe3 100%);`,
+    `  min-height: 100%;`,
+    `}`,
+    '',
+    `body {`,
+    `  margin: 0;`,
+    `}`,
+    '',
+    `main {`,
+    `  max-width: 42rem;`,
+    `  margin: 3rem auto;`,
+    `  padding: 0 1rem 3rem;`,
+    `}`,
+    '',
+    `h1,`,
+    `h2 {`,
+    `  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, serif;`,
+    `  letter-spacing: -0.02em;`,
+    `}`,
+    '',
+    `.row {`,
+    `  display: flex;`,
+    `  flex-wrap: wrap;`,
+    `  gap: 0.5rem;`,
+    `  align-items: center;`,
+    `  justify-content: space-between;`,
+    `}`,
+    '',
+    `nav.row {`,
+    `  margin: 1rem 0 1.5rem;`,
+    `  justify-content: flex-start;`,
+    `}`,
+    '',
+    `.stack {`,
+    `  display: grid;`,
+    `  gap: 0.75rem;`,
+    `}`,
+    '',
+    `label {`,
+    `  display: grid;`,
+    `  gap: 0.25rem;`,
+    `}`,
+    '',
+    `input,`,
+    `textarea,`,
+    `button {`,
+    `  font: inherit;`,
+    `}`,
+    '',
+    `button {`,
+    `  cursor: pointer;`,
+    `}`,
+    '',
+    `button.active {`,
+    `  font-weight: 700;`,
+    `}`,
+    '',
+    `.list {`,
+    `  list-style: none;`,
+    `  padding: 0;`,
+    `  margin: 0;`,
+    `  display: grid;`,
+    `  gap: 0.5rem;`,
+    `}`,
+    '',
+    `button.link {`,
+    `  background: none;`,
+    `  border: none;`,
+    `  padding: 0;`,
+    `  color: #0b3d91;`,
+    `  text-decoration: underline;`,
+    `}`,
+    '',
+    `.muted {`,
+    `  opacity: 0.75;`,
+    `}`,
+    '',
+    `.error {`,
+    `  color: #8b1e1e;`,
+    `}`,
+    '',
+  ].join('\n');
+}

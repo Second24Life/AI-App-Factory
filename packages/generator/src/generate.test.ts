@@ -119,7 +119,10 @@ describe('generate (template)', () => {
     const readme = tree.files['README.md'] ?? '';
     assert.ok(readme.includes('# Todo Pro'));
     assert.ok(!readme.includes('Todo "Pro"'));
-    assert.ok(tree.files['src/server.ts']?.includes(`'${quotedPlan.app.slug}'`));
+    assert.ok(
+      tree.files['src/server.ts']?.includes(JSON.stringify(quotedPlan.app.slug)) ||
+        tree.files['src/server.ts']?.includes(`'${quotedPlan.app.slug}'`),
+    );
     assert.doesNotMatch(Object.values(tree.files).join('\n'), /\{\{/);
   });
 

@@ -10,10 +10,13 @@ Run them locally or via the optional nightly / manual workflow.
 | CLI smoke | `smoke.test.ts` | `aaf` with fixture / UI prompts → template generation → validation `ok`, exit `0` |
 | Templates | `templates.test.ts` | Copy `templates/*`, substitute `{{placeholders}}`, `npm install` + `typecheck` + `build` |
 
-Smoke covers both starter templates:
+Smoke covers both starter templates plus entity codegen (T013):
 
 - **node-api** — `fixtures/prompt.txt` (notes API)
 - **vite-react** — inline React/dashboard prompt
+- **codegen** — `A todo list API with users` (CRUD files) and
+  `Сайт блога: посты, комментарии, с авторизацией` (posts + auth + API client),
+  both invoked with CLI `cwd = os.tmpdir()`
 
 ### Skip / fail behavior (CLI smoke)
 

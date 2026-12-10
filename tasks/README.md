@@ -36,7 +36,9 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 | [T009](./T009-intake-feature-extraction.md) | Intake feature extraction (deterministic) | Cursor | T007 | done |
 | [T010](./T010-intake-extraction-polish.md) | Intake extraction polish (T009 follow-up) | Cursor | T009 | done |
 | [T011](./T011-template-generation.md) | Template-based generation | Cursor | T009 | done |
-| [T012](./T012-cli-output-cleanup.md) | CLI output cleanup (`--force` + fail-fast outDir) | Cursor | T007, T008 | review |
+| [T012](./T012-cli-output-cleanup.md) | CLI output cleanup (`--force` + fail-fast outDir) | Cursor | T007, T008 | done |
+| [T013](./T013-entity-feature-codegen.md) | Entity / feature codegen into templates | Cursor | T011 | review |
+| T014 | Intake: map «комментарии»/comments to Comment entity | Cursor | T010 | in_progress |
 
 \*T002–T004 historically started in parallel once T001’s exported types landed. Prefer merging foundation tasks first when reopening similar work.
 
@@ -45,4 +47,5 @@ Lightweight markdown board. One file per task. Orchestrator assigns; agents upda
 - **Claude** owns core/generator/validator packages — can run T002, T003, T004 in three worktrees after T001.  
 - **Cursor** owns CLI + templates immediately (T005 ∥ T006), then pipeline/e2e after stubs exist.  
 - **T011 ∥ T012:** T011 owns `packages/generator` + `templates/`; T012 owns pipeline outDir/`--force` cleanup — do not cross.  
+- **T013 ∥ T014:** T013 owns generator entity codegen; T014 owns intake Comment mapping and will **not** edit `tasks/README.md`.  
 - Do not touch another task’s `owns:` paths.

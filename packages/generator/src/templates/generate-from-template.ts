@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import type { AppPlan } from '@aaf/core';
 
+import { applyEntityCodegen } from '../codegen/apply.js';
 import { renderPlanManifest } from '../manifest.js';
 import type { GeneratedTree } from '../types.js';
 import { TEMPLATE_GENERATOR_ID, type KnownTemplateId } from './ids.js';
@@ -11,7 +12,7 @@ import { buildPlaceholders, substitutePlaceholders } from './substitute.js';
 
 /**
  * Copy `templateRoot/templateId/**` into an in-memory tree, substitute placeholders,
- * add plan-manifest.json, and list plan features/entities in README.md.
+ * emit entity/feature codegen, add plan-manifest.json, and list plan features in README.
  */
 export async function generateFromTemplate(
   plan: AppPlan,
@@ -31,16 +32,19 @@ export async function generateFromTemplate(
     files[rel] = substitutePlaceholders(rawFiles[rel]!, placeholders);
   }
 
+  const contract = applyEntityCodegen(plan, templateId, files);
+
   if (files['README.md'] !== undefined) {
-    files['README.md'] = enhanceReadmeWithPlan(files['README.md'], plan);
+    files['README.md'] = enhanceReadmeWithPlan(files['README.md'], plan, contract);
   } else {
     files['README.md'] = enhanceReadmeWithPlan(
       `# ${placeholders.appTitle}\n\n${placeholders.appDescription}\n`,
       plan,
+      contract,
     );
   }
 
-  files['plan-manifest.json'] = renderPlanManifest(plan, templateId);
+  files['plan-manifest.json'] = renderPlanManifest(plan, templateId, contract);
 
   // Re-insert in sorted key order for a stable `Object.keys` / JSON shape.
   const ordered: Record<string, string> = {};

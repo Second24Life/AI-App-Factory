@@ -162,6 +162,84 @@ describe('e2e CLI smoke', { timeout: 300_000 }, () => {
     assert.deepEqual(result.stubStages, []);
     assert.ok(result.validation?.ok);
   });
+
+  it('codegen: blog site with auth from os.tmpdir (vite-react)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'blog-ru');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'Сайт блога: посты, комментарии, с авторизацией', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'vite-react');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'posts.ts'));
+    await access(path.join(outDir, 'src', 'pages', 'PostListPage.tsx'));
+    await access(path.join(outDir, 'src', 'pages', 'LoginPage.tsx'));
+    await access(path.join(outDir, 'src', 'api', 'client.ts'));
+
+    const model = await readFile(path.join(outDir, 'src', 'models', 'posts.ts'), 'utf8');
+    assert.match(model, /export interface Post/);
+    const app = await readFile(path.join(outDir, 'src', 'App.tsx'), 'utf8');
+    assert.match(app, /PostListPage/);
+    const client = await readFile(path.join(outDir, 'src', 'api', 'client.ts'), 'utf8');
+    assert.match(client, /createPost\(body: PostInput\)/);
+    const data = await readFile(path.join(outDir, 'src', 'data', 'posts.ts'), 'utf8');
+    assert.match(data, /VITE_API_BASE/);
+  });
+
+  it('codegen: todo list API from os.tmpdir (node-api)', async (t) => {
+    if (!ready) {
+      t.skip(String(skipReason(false)));
+      return;
+    }
+
+    const outDir = path.join(workRoot, 'todo-api');
+    const { exitCode, stdout, stderr } = await runCli(
+      ['--json', '--prompt', 'A todo list API with users', '--out', outDir],
+      os.tmpdir(),
+    );
+
+    assert.equal(stderr, '', `CLI stderr should be empty, got: ${stderr}`);
+    assert.equal(exitCode, EXIT_OK, `expected exit 0, got ${exitCode}; stdout=${stdout}`);
+
+    const result = JSON.parse(stdout) as CliJsonResult;
+    assert.equal(result.ok, true, `pipeline failed: ${stdout}`);
+    if (!result.ok) return;
+    assert.equal(result.status, 'ok');
+    assert.equal(result.generator, 'template');
+    assert.equal(result.templateId, 'node-api');
+    assert.ok(result.validation?.ok);
+
+    await access(path.join(outDir, 'src', 'models', 'todos.ts'));
+    await access(path.join(outDir, 'src', 'repos', 'todos-repo.ts'));
+    await access(path.join(outDir, 'src', 'routes', 'todos.ts'));
+
+    const model = await readFile(path.join(outDir, 'src', 'models', 'todos.ts'), 'utf8');
+    assert.match(model, /export interface Todo/);
+    const server = await readFile(path.join(outDir, 'src', 'server.ts'), 'utf8');
+    assert.match(server, /handleTodoRoutes/);
+    const routes = await readFile(path.join(outDir, 'src', 'routes', 'todos.ts'), 'utf8');
+    assert.match(routes, /Invalid path encoding/);
+    assert.match(routes, /\/api\/todos/);
+    const http = await readFile(path.join(outDir, 'src', 'http.ts'), 'utf8');
+    assert.match(http, /MAX_JSON_BODY_BYTES/);
+    const readme = await readFile(path.join(outDir, 'README.md'), 'utf8');
+    assert.match(readme, /GET \/api\/todos/);
+  });
 });
 
 async function listTree(root: string, prefix = ''): Promise<string[]> {
