@@ -29,7 +29,7 @@ Real LLM provider implementation; writing files to disk.
 
 ## Report
 
-- **PR:** (see PR titled "[T002] Planner skeleton: AppPlan, planApp, LlmPort")  
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/6  
 - **Summary:** `packages/core/src/planner/` — documented `AppPlan` type; deterministic heuristic `planApp(spec, { llm? })` (modules, entities, API/page routes, sorted file manifest); `LlmPort` interface with optional entity-field refinement that falls back to heuristics on error; `checkPlan` invariants; 11 tests on fixture specs.  
 - **Blocked by:** none  
 - **Notes for orchestrator:** Planner is not re-exported from the `@aaf/core` root because `packages/core/src/index.ts` is outside T002's `owns:`. Suggested follow-up: add `export * from './planner/index.js';` to that file plus a row in `packages/core/README.md`. `DEFAULT_STACK` assumes `hono` + `memory` (open decisions 3 and 5). Suggested next: T007 can consume `planApp` once re-exported.  
