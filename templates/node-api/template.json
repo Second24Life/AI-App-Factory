@@ -1,0 +1,12 @@
+{
+  "id": "node-api",
+  "description": "Minimal Node.js HTTP API in TypeScript (node:http, no runtime deps)",
+  "placeholders": ["appName", "appTitle", "appDescription"],
+  "commands": {
+    "install": "npm install",
+    "typecheck": "npm run typecheck",
+    "test": "npm test",
+    "build": "npm run build",
+    "start": "npm start"
+  }
+}
