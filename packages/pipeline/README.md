@@ -107,9 +107,26 @@ Prototype policy: **no real LLM provider and no network model calls** until a la
 
 ### Feature / entity catalog (intake)
 
-Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries;
-simple negation via «без» / `no` / `without` / `not`). Capability rules set flags or emit
-non-entity features; entity nouns become CRUD features the planner turns into entities.
+Deterministic RU/EN keyword rules in `src/features/catalog.ts` (Unicode word boundaries).
+Negation (`matchesUnnegated`) is shared by all entity/capability rules:
+
+- Pre: «без» / «нет» / «ни» / `no` / `without` / `not`, including coordinated lists
+  («без лайков и комментариев», `no likes or comments`, `without search and file uploads`)
+- «без возможности X», "no need for X"; pre «нет комментариев» / «ни комментариев»
+- Post: «комментариев нет», «комментарии не нужны»
+- Hard scope ends: `.` / `!` / `?` / `;`, or «но» / `but` / «с» / `with`
+- Soft commas:
+  - **RU:** after «без»/«нет»/«ни», a comma continues only for a **genitive** that sits
+    directly after `,`, or after `и`/`или` when the **first** content word after the comma
+    is itself a genitive catalog list item. Nominative / head nouns («список», «много»,
+    «учёт») end the span — including «… и комментариев» under that head
+    («без лайков, комментариев и поиска» → all off; «без авторизации, список постов и комментариев» → Post+Comment)
+  - **EN:** after `no`/`without`, continue across `and`/`or`/`nor`; a comma ends the span
+    (`no search, posts and comments` → search off, posts/comments on)
+- «ни» is a whole-word cue only («нижний» / «никто» do not negate)
+
+Capability rules set flags or emit non-entity features; entity nouns become CRUD features
+the planner turns into entities.
 
 | Kind | Ids / names |
 |------|-------------|
