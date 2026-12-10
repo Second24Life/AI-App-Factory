@@ -79,6 +79,9 @@ Success (including stub completion):
   "outDir": "C:\\work\\habit-tracker",
   "stages": ["intake", "plan", "generate", "validate", "package"],
   "stubStages": ["generate"],
+  "features": [{ "id": "rest-api", "title": "REST API", "priority": "must" }],
+  "templateId": "node-api",
+  "entities": [],
   "validation": {
     "ok": true,
     "steps": [
@@ -103,6 +106,8 @@ Failure (also printed to stdout, so `ConvertFrom-Json` always works with `--json
 `promptSource` is one of `flag`, `positional`, `file`. `error.code` is `usage_error`,
 `runtime_error`, or `pipeline_failed` (may include `stage`). When the pipeline ran validation,
 `validation: { ok, steps: [{ id, status, exitCode }] }` is present on both success and failure.
+Success payloads also include `features` (intake extraction), `entities` (always from
+`plan.entities` — the planner’s committed list), and `templateId` (`node-api` | `vite-react`).
 The type is exported as `CliJsonResult`.
 
 ## Programmatic use

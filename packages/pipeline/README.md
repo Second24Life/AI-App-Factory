@@ -5,16 +5,16 @@ End-to-end orchestrator for AI App Factory. Wires the MVP stages into a single
 
 ## Stages (in order)
 
-1. **Spec Intake** — natural-language prompt → canonical `AppSpec` (heuristic, offline).
-2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected).
-3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (currently the stub generator).
+1. **Spec Intake** — natural-language prompt → canonical `AppSpec` via deterministic feature extraction (RU/EN keyword catalog; offline). Unknown prompts stay core-only.
+2. **Planner** — `AppSpec` → `AppPlan` via `@aaf/core` `planApp` (no LLM unless `options.llm` is injected). Intake attaches `templateId` (`node-api` | `vite-react`).
+3. **Generate** — `AppPlan` → in-memory `GeneratedTree` via `@aaf/generator` (currently the stub generator; emits `plan-manifest.json`).
 4. **Validate** — temp-dir install / typecheck / build via `@aaf/validator`.
 5. **Package** — write the tree to `request.outDir`.
 
 ```
-prompt ──► Intake ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
-                         │            │
-                    (optional llm)  (stub today)
+prompt ──► Intake (rules) ──► Planner ──► Generate ──► Validate ──► Package ──► outDir
+                 │                 │            │
+           features/template  (optional llm)  (stub today)
 ```
 
 ## Status values
@@ -47,12 +47,20 @@ if (result.status === 'failed') {
 ### Options
 
 - `llm` — inject an `LlmPort` for planner refinement (default: none, fully offline).
+- `featureExtractor` — `'rules'` (default), `'llm'` (seam; falls back to rules), or a custom `FeatureExtractor`.
 - `generate` — forwarded to `@aaf/generator` (`templateRoot`, `templateId` hooks).
 - `validate` — forwarded to `@aaf/validator` (steps, timeouts, …).
 - `overwrite` — allow writing into a non-empty `outDir` (default: refuse with a `package` stage error).
 - `signal` — abort signal for the planner LLM path.
 
+Successful results include `extraction` (template, features, entities, `source`, warnings) alongside `plan`.
+CLI `--json` `entities` always come from `plan.entities` (planner output), not a mix of intake hints.
+
+`plan.templateId` / generator `meta.templateId` are recorded for later template wiring; the stub
+generator does **not** load trees from `templates/` yet.
+
 Prototype policy: **no real LLM provider and no network model calls** until a later flag lands.
+Feature catalog: see `src/features/catalog.ts` (RU + EN keywords; Unicode word boundaries).
 
 ## Development
 

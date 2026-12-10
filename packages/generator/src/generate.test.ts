@@ -80,6 +80,22 @@ describe('generate (stub)', () => {
     assert.equal(templated.meta.templateId, 'node-api');
   });
 
+  it('emits plan-manifest.json with modules and entities from the plan', async () => {
+    const withTemplate: AppPlan = { ...plan, templateId: 'vite-react' };
+    const { files, meta } = await generate(withTemplate);
+    assert.equal(meta.templateId, 'vite-react');
+    assert.ok(files['plan-manifest.json']);
+    const manifest = JSON.parse(files['plan-manifest.json'] ?? '') as {
+      templateId: string;
+      modules: Array<{ kind: string; title: string }>;
+      entities: Array<{ name: string }>;
+    };
+    assert.equal(manifest.templateId, 'vite-react');
+    assert.ok(manifest.modules.some((module) => module.kind !== 'core'));
+    assert.ok(manifest.entities.length > 0);
+    assert.match(files['README.md'] ?? '', /## Entities/);
+  });
+
   it('is deterministic', async () => {
     assert.deepEqual(await generate(plan), await generate(plan));
   });

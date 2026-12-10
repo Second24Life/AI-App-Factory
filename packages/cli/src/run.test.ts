@@ -112,6 +112,8 @@ describe('runCli', () => {
       outDir: path.resolve(cwd, 'todo'),
       stages: ['intake', 'plan', 'generate', 'validate', 'package'],
       stubStages: ['generate'],
+      features: [],
+      entities: [],
       validation: {
         ok: true,
         steps: [
@@ -121,6 +123,58 @@ describe('runCli', () => {
       },
     });
     assert.equal(t.stderr(), '');
+  });
+
+  it('includes extracted features, templateId, and entities in --json', async () => {
+    const t = fakeIo({
+      runPipeline: async () =>
+        stubResult({
+          extraction: {
+            templateId: 'node-api',
+            features: [
+              { id: 'auth', title: 'User login', priority: 'must' },
+              { id: 'manage-todos', title: 'Manage todos', priority: 'must' },
+            ],
+            entities: ['Todo'],
+            ui: false,
+            api: true,
+            constraints: {},
+            source: 'rules',
+            warnings: [],
+          },
+          plan: {
+            version: 1,
+            source: 'heuristic',
+            app: { name: 'Todo', slug: 'todo', description: 'x' },
+            stack: {
+              language: 'typescript',
+              runtime: 'node',
+              packageManager: 'npm',
+              httpFramework: 'hono',
+              uiFramework: null,
+              database: 'memory',
+            },
+            modules: [],
+            entities: [{ name: 'Todo', plural: 'todos', fields: [] }],
+            routes: [],
+            files: [],
+            warnings: [],
+            templateId: 'node-api',
+          },
+        }),
+    });
+    const code = await runCli(['--prompt', 'todo with auth', '--json'], t.io);
+    assert.equal(code, EXIT_STUB);
+    const result = JSON.parse(t.stdout()) as CliJsonResult;
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.templateId, 'node-api');
+    assert.deepEqual(result.features, [
+      { id: 'auth', title: 'User login', priority: 'must' },
+      { id: 'manage-todos', title: 'Manage todos', priority: 'must' },
+    ]);
+    // entities always come from plan.entities (not extraction.entities).
+    assert.deepEqual(result.entities, ['Todo']);
   });
 
   it('prints a human-readable summary by default', async () => {

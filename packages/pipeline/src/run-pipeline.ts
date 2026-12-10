@@ -5,8 +5,14 @@ import { generate, STUB_GENERATOR_ID, type GeneratedTree } from '@aaf/generator'
 import { validate, writeTree, type ValidationReport } from '@aaf/validator';
 
 import { PipelineStageError } from './errors.js';
+import { createFeatureExtractor, type FeatureExtraction } from './features/index.js';
 import { intakeFromPrompt } from './intake.js';
-import { PIPELINE_STAGES, type PipelineStage, type RunPipeline } from './types.js';
+import {
+  PIPELINE_STAGES,
+  type PipelineOptions,
+  type PipelineStage,
+  type RunPipeline,
+} from './types.js';
 
 /**
  * Runs Spec Intake → Planner → Generate → Validate → Package.
@@ -17,6 +23,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
   const stubStages: PipelineStage[] = [];
   let currentStage: PipelineStage = 'intake';
   let plan: AppPlan | undefined;
+  let extraction: FeatureExtraction | undefined;
   let tree: GeneratedTree | undefined;
   let validation: ValidationReport | undefined;
 
@@ -31,21 +38,30 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
     }
 
     currentStage = 'intake';
-    const spec = intakeFromPrompt(prompt);
+    const intake = await intakeFromPrompt(prompt, {
+      extractor: resolveFeatureExtractor(options),
+    });
+    extraction = intake.extraction;
 
     currentStage = 'plan';
     try {
-      plan = await planApp(spec, {
+      plan = await planApp(intake.spec, {
         ...(options.llm !== undefined ? { llm: options.llm } : {}),
         ...(options.signal !== undefined ? { signal: options.signal } : {}),
       });
+      plan = { ...plan, templateId: extraction.templateId };
     } catch (error) {
       throw wrapStageError('plan', error);
     }
 
     currentStage = 'generate';
     try {
-      tree = await generate(plan, options.generate ?? {});
+      const generateOpts = options.generate ?? {};
+      const templateId = generateOpts.templateId ?? plan.templateId;
+      tree = await generate(plan, {
+        ...generateOpts,
+        ...(templateId !== undefined ? { templateId } : {}),
+      });
     } catch (error) {
       throw wrapStageError('generate', error);
     }
@@ -71,6 +87,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
         stages,
         stubStages,
         plan,
+        ...(extraction !== undefined ? { extraction } : {}),
         validation,
         error: { stage: 'validate', message: `Validation failed: ${detail}.` },
       };
@@ -93,6 +110,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
         stubStages,
         outDir: request.outDir,
         plan,
+        ...(extraction !== undefined ? { extraction } : {}),
         validation,
       };
     }
@@ -104,6 +122,7 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       stubStages,
       outDir: request.outDir,
       plan,
+      ...(extraction !== undefined ? { extraction } : {}),
       validation,
     };
   } catch (error) {
@@ -117,11 +136,23 @@ export const runPipeline: RunPipeline = async (request, options = {}) => {
       stages,
       stubStages,
       ...(plan !== undefined ? { plan } : {}),
+      ...(extraction !== undefined ? { extraction } : {}),
       ...(validation !== undefined ? { validation } : {}),
       error: { stage: stageError.stage, message: stageError.message },
     };
   }
 };
+
+function resolveFeatureExtractor(options: PipelineOptions) {
+  const choice = options.featureExtractor;
+  if (choice === undefined || choice === 'rules') {
+    return createFeatureExtractor({ mode: 'rules' });
+  }
+  if (choice === 'llm') {
+    return createFeatureExtractor({ mode: 'llm' });
+  }
+  return choice;
+}
 
 /** Create `outDir` if missing; refuse a non-empty directory unless `overwrite` is set. */
 async function ensureOutDir(outDir: string, overwrite: boolean): Promise<void> {

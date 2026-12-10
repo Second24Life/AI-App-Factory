@@ -37,6 +37,9 @@ export type CliJsonSuccess = {
   outDir: string;
   stages: string[];
   stubStages: string[];
+  features?: Array<{ id: string; title: string; priority?: string }>;
+  templateId?: string;
+  entities?: string[];
   validation?: CliValidationSummary;
 };
 

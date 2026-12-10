@@ -26,17 +26,19 @@ const TSCONFIG = `${JSON.stringify(
  * Placeholder generator: emits a tiny, deterministic TypeScript project so the
  * pipeline / CLI can integrate before templates (T006) are wired in.
  *
- * Reads only `plan.app` and `plan.modules` (titles/kinds for the README);
- * routes, entities, stack and the file manifest are ignored for now.
+ * Reads `plan.app`, `plan.modules`, `plan.entities`, `plan.routes`, and
+ * `plan.templateId`. Full feature codegen is intentionally out of scope.
  */
 export function generateStubTree(plan: AppPlan, options: GenerateOptions = {}): GeneratedTree {
-  const { app, modules } = plan;
+  const { app } = plan;
+  const templateId = options.templateId ?? plan.templateId;
   const files: Record<string, string> = {
     '.gitignore': 'node_modules\ndist\n',
-    'README.md': renderReadme(app, modules),
+    'README.md': renderReadme(plan),
     'package.json': renderPackageJson(app),
     'src/index.ts': renderIndex(app),
     'tsconfig.json': TSCONFIG,
+    'plan-manifest.json': renderPlanManifest(plan, templateId),
   };
 
   return {
@@ -44,17 +46,25 @@ export function generateStubTree(plan: AppPlan, options: GenerateOptions = {}): 
     meta: {
       generator: STUB_GENERATOR_ID,
       slug: app.slug,
-      ...(options.templateId !== undefined && { templateId: options.templateId }),
+      ...(templateId !== undefined ? { templateId } : {}),
     },
   };
 }
 
-function renderReadme(app: PlanApp, modules: readonly PlanModule[]): string {
+function renderReadme(plan: AppPlan): string {
+  const { app, modules, entities } = plan;
   const lines = [`# ${app.name}`, '', app.description, ''];
   if (modules.length > 0) {
     lines.push('## Features', '');
     for (const module of modules) {
       lines.push(`- **${module.title}** (${module.kind})`);
+    }
+    lines.push('');
+  }
+  if (entities.length > 0) {
+    lines.push('## Entities', '');
+    for (const entity of entities) {
+      lines.push(`- **${entity.name}** (\`${entity.plural}\`)`);
     }
     lines.push('');
   }
@@ -71,6 +81,33 @@ function renderReadme(app: PlanApp, modules: readonly PlanModule[]): string {
     '',
   );
   return lines.join('\n');
+}
+
+function renderPlanManifest(plan: AppPlan, templateId: string | undefined): string {
+  const manifest = {
+    templateId: templateId ?? null,
+    app: plan.app,
+    modules: plan.modules.map((module: PlanModule) => ({
+      id: module.id,
+      title: module.title,
+      kind: module.kind,
+      featureIds: module.featureIds,
+      entities: module.entities,
+    })),
+    entities: plan.entities.map((entity) => ({
+      name: entity.name,
+      plural: entity.plural,
+      fields: entity.fields.map((field) => field.name),
+    })),
+    routes: plan.routes.map((route) => ({
+      kind: route.kind,
+      method: route.method,
+      path: route.path,
+      module: route.module,
+      ...(route.entity !== undefined ? { entity: route.entity } : {}),
+    })),
+  };
+  return `${JSON.stringify(manifest, null, 2)}\n`;
 }
 
 function renderPackageJson(app: PlanApp): string {

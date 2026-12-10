@@ -14,7 +14,7 @@ pipeline (T007) and CLI (T005) can integrate before templates (T006) are wired i
 | `generateStubTree(plan, options?)` | function | Synchronous stub generator (placeholder tree). |
 | `isSafeTreePath(path)` | function | `true` for relative POSIX paths without `.`/`..`/empty segments. Check before writing to disk. |
 | `STUB_GENERATOR_ID` | constant | `'stub'` — value of `meta.generator` for stub output. |
-| `GenerateOptions` | type | `{ templateRoot?, templateId? }` — template hooks (not read by the stub yet). |
+| `GenerateOptions` | type | `{ templateRoot?, templateId? }` — template hooks. **`templateId` is recorded in `meta` / `plan-manifest.json` only; the stub does not copy files from `templates/` yet.** |
 | `GeneratedTree`, `GeneratedTreeMeta` | types | `{ files: Record<path, content>, meta: { generator, slug, templateId? } }`. |
 
 ## Input contract
@@ -29,8 +29,8 @@ const tree = await generate(await planApp(normalizeSpec(input)));
 ```
 
 The stub reads only `plan.app` (`name`, `slug`, `description`) and `plan.modules` (titles and
-kinds, listed as README features). It **ignores `plan.routes`** (and `entities`, `stack`, `files`)
-for now — rendering routes / the file manifest arrives with template support.
+kinds, listed as README features). It also emits `plan-manifest.json` (modules, entities, routes,
+`templateId`) and lists entities in the README. Full route/entity codegen arrives with template support.
 
 ## Stub output
 
