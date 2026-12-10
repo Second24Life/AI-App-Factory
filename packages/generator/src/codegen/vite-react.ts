@@ -1,5 +1,5 @@
 import { escapeTsString } from './identifiers.js';
-import { renderInterfaceFields, tsTypeFor, writableFields } from './ts-types.js';
+import { clientWritableFields, renderInterfaceFields, tsTypeFor } from './ts-types.js';
 import type { CodegenContract, CodegenEntity, CodegenField } from './types.js';
 
 /**
@@ -46,8 +46,12 @@ export function applyViteReactCodegen(
   }
 }
 
+function ownershipField(entity: CodegenEntity): CodegenField | undefined {
+  return entity.fields.find((field) => field.relation?.targetIsAuthUser === true);
+}
+
 function renderModel(entity: CodegenEntity): string {
-  const createFields = writableFields(entity.fields);
+  const createFields = clientWritableFields(entity.fields);
   return [
     `/** ${entity.label} model (generated). */`,
     '',
@@ -67,13 +71,17 @@ function renderModel(entity: CodegenEntity): string {
 }
 
 function renderMockStore(entity: CodegenEntity, contract: CodegenContract): string {
-  const createFields = writableFields(entity.fields);
+  const createFields = clientWritableFields(entity.fields);
+  const owner = ownershipField(entity);
   const hasUpdatedAt = entity.fields.some((f) => f.name === 'updatedAt');
   const hasCreatedAt = entity.fields.some((f) => f.name === 'createdAt');
   const seed = renderMockSeed(entity, contract);
+  const sessionImport =
+    owner !== undefined ? `import { loadSession } from '../auth/session';\n` : '';
 
   return [
     `import type { ${entity.name}, ${entity.name}Input } from '../models/${entity.plural}';`,
+    sessionImport.trimEnd(),
     '',
     `let items: ${entity.name}[] = ${seed};`,
     `let seq = ${seed === '[]' ? '1' : '3'};`,
@@ -95,9 +103,13 @@ function renderMockStore(entity: CodegenEntity, contract: CodegenContract): stri
     '',
     `export function create${entity.name}(input: ${entity.name}Input): ${entity.name} {`,
     `  const now = new Date().toISOString();`,
+    ...(owner
+      ? [`  const session = loadSession();`, `  const ${owner.name} = session?.userId ?? '1';`]
+      : []),
     `  const item: ${entity.name} = {`,
     `    id: String(seq++),`,
     ...createFields.map((f) => `    ${f.name}: input.${f.name},`),
+    ...(owner ? [`    ${owner.name},`] : []),
     ...(hasCreatedAt ? [`    createdAt: now,`] : []),
     ...(hasUpdatedAt ? [`    updatedAt: now,`] : []),
     `  };`,
@@ -369,7 +381,7 @@ function renderListPage(entity: CodegenEntity): string {
 }
 
 function renderFormPage(entity: CodegenEntity, contract: CodegenContract): string {
-  const fields = writableFields(entity.fields);
+  const fields = clientWritableFields(entity.fields);
   const formFields =
     fields.length > 0
       ? fields
@@ -645,11 +657,13 @@ function renderFormInput(field: CodegenField, contract: CodegenContract): string
     if (parent) {
       const labelField =
         parent.fields.find((f) => f.name === 'title') ??
+        parent.fields.find((f) => f.name === 'name') ??
         parent.fields.find((f) => f.type === 'string' || f.type === 'text') ??
+        parent.fields.find((f) => f.name === 'id') ??
         parent.fields[0]!;
       return [
         `        <label>`,
-        `          {${escapeTsString(field.label)}}`,
+        `          {${escapeTsString(parent.label)}}`,
         `          <select`,
         `            value={String(form.${field.name} ?? '')}`,
         `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
@@ -667,17 +681,8 @@ function renderFormInput(field: CodegenField, contract: CodegenContract): string
     }
   }
   if (field.relation?.targetIsAuthUser) {
-    return [
-      `        <label>`,
-      `          {${escapeTsString(field.label)}} (user id)`,
-      `          <input`,
-      `            type="text"`,
-      `            value={String(form.${field.name} ?? '')}`,
-      `            onChange={(event) => setForm({ ...form, ${field.name}: event.target.value })}`,
-      `            required={${field.required}}`,
-      `          />`,
-      `        </label>`,
-    ].join('\n');
+    // Ownership comes from the stub login session — never collect userId in the form.
+    return '';
   }
   if (field.type === 'boolean') {
     return [
@@ -738,26 +743,32 @@ function renderAuthSession(): string {
     `export interface AuthSession {`,
     `  token: string;`,
     `  email: string;`,
+    `  userId: string;`,
     `}`,
+    '',
+    `const USER_ID_KEY = 'aaf_auth_user_id';`,
     '',
     `export function loadSession(): AuthSession | null {`,
     `  const token = localStorage.getItem(TOKEN_KEY);`,
     `  const email = localStorage.getItem(EMAIL_KEY);`,
-    `  if (!token || !email) return null;`,
-    `  return { token, email };`,
+    `  const userId = localStorage.getItem(USER_ID_KEY);`,
+    `  if (!token || !email || !userId) return null;`,
+    `  return { token, email, userId };`,
     `}`,
     '',
     `export function saveSession(session: AuthSession): void {`,
     `  localStorage.setItem(TOKEN_KEY, session.token);`,
     `  localStorage.setItem(EMAIL_KEY, session.email);`,
+    `  localStorage.setItem(USER_ID_KEY, session.userId);`,
     `}`,
     '',
     `export function clearSession(): void {`,
     `  localStorage.removeItem(TOKEN_KEY);`,
     `  localStorage.removeItem(EMAIL_KEY);`,
+    `  localStorage.removeItem(USER_ID_KEY);`,
     `}`,
     '',
-    `/** Stub login — accepts any non-empty email/password and stores a fake token. */`,
+    `/** Stub login — accepts any non-empty email/password and stores a fake token + user id. */`,
     `export function stubLogin(email: string, password: string): AuthSession | { error: string } {`,
     `  if (email.trim() === '' || !email.includes('@')) {`,
     `    return { error: 'Valid email is required' };`,
@@ -765,7 +776,11 @@ function renderAuthSession(): string {
     `  if (password.trim() === '') {`,
     `    return { error: 'Password is required' };`,
     `  }`,
-    `  const session = { token: \`stub-\${Date.now()}\`, email: email.trim().toLowerCase() };`,
+    `  const session = {`,
+    `    token: \`stub-\${Date.now()}\`,`,
+    `    email: email.trim().toLowerCase(),`,
+    `    userId: '1',`,
+    `  };`,
     `  saveSession(session);`,
     `  return session;`,
     `}`,
@@ -797,8 +812,12 @@ function renderLoginPage(hasApi: boolean): string {
         `          if (!api.isAlreadyRegisteredError(err)) throw err;`,
         `          // 409 / already registered — continue with login.`,
         `        }`,
-        `        const { token } = await api.login(email, password);`,
-        `        const session = { token, email: email.trim().toLowerCase() };`,
+        `        const { token, user } = await api.login(email, password);`,
+        `        const session = {`,
+        `          token,`,
+        `          email: email.trim().toLowerCase(),`,
+        `          userId: user.id,`,
+        `        };`,
         `        saveSession(session);`,
         `        api.configureApiClient({ token });`,
         `        onSuccess(session);`,
@@ -911,8 +930,11 @@ function renderApiClient(contract: CodegenContract): string {
 
   const authMethods = contract.hasAuth
     ? [
-        `export async function login(email: string, password: string): Promise<{ token: string }> {`,
-        `  return apiFetch<{ token: string }>('/api/auth/login', {`,
+        `export async function login(`,
+        `  email: string,`,
+        `  password: string,`,
+        `): Promise<{ token: string; user: { id: string; email: string } }> {`,
+        `  return apiFetch<{ token: string; user: { id: string; email: string } }>('/api/auth/login', {`,
         `    method: 'POST',`,
         `    body: { email, password },`,
         `  });`,

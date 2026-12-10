@@ -341,4 +341,33 @@ describe('entity relations (T017)', () => {
     assert.ok(!note.fields.some((field) => field.name === 'userId'));
     assert.equal(note.relations?.length ?? 0, 0);
   });
+
+  it('checkPlan rejects non-string FK field types', async () => {
+    const plan: AppPlan = structuredClone(
+      await planApp(
+        normalizeSpec({
+          name: 'Blog',
+          description: 'Posts and comments',
+          features: ['Manage posts', 'Manage comments'],
+          api: true,
+          ui: false,
+        }),
+      ),
+    );
+    const comment = plan.entities.find((entity) => entity.name === 'Comment');
+    assert.ok(comment);
+    const fk = comment.fields.find((field) => field.name === 'postId');
+    assert.ok(fk);
+    fk.type = 'number';
+    const issues = checkPlan(plan);
+    assert.ok(
+      issues.some(
+        (issue) =>
+          issue.message.includes('postId') &&
+          issue.message.includes('string') &&
+          issue.message.includes('number'),
+      ),
+      `expected FK type issue, got: ${JSON.stringify(issues)}`,
+    );
+  });
 });

@@ -71,6 +71,6 @@ Real LLM; CLI flags; validation/fix-loop package work (T016); merging this PR.
 ## Report
 
 - **PR:** https://github.com/Second24Life/AI-App-Factory/pull/20
-- **Summary:** Belongs-to relations via `CATALOG_RELATIONS` / planner; node-api FK+nested+cascade; vite parent select + detail children + mock seed.
+- **Summary:** Belongs-to relations via `CATALOG_RELATIONS` / planner; node-api FK+nested+cascade; vite parent select + detail children + mock seed. Follow-up: ownership `userId` from auth token (reject spoof / PATCH owner change); nested test bodies no longer duplicate `userId`; vite drops manual `userId` input (stub session supplies it); FK form labels use parent entity name; `checkPlan` rejects non-string FK types.
 - **Blocked by:** none
-- **Notes for orchestrator:** Parallel T016 owns validate→fix loop — this PR avoids CLI flags and validator modules. Example prompt: `блог: посты и комментарии` → Comment.postId + nested `/api/posts/:postId/comments`.
+- **Notes for orchestrator:** Parallel T016 (#19) should rebase onto this after merge. Example prompts: `блог: посты и комментарии`; `Blog API with posts and comments and login`.

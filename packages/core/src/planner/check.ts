@@ -58,6 +58,14 @@ export function checkPlan(plan: AppPlan): PlanIssue[] {
           `entities[${i}].relations[${j}].field`,
           `relation field "${relation.field}" is missing from fields`,
         );
+      } else {
+        const fkField = entity.fields.find((field) => field.name === relation.field);
+        if (fkField && fkField.type !== 'string' && fkField.type !== 'id') {
+          issue(
+            `entities[${i}].fields`,
+            `relation field "${relation.field}" must be type "string" or "id", got "${fkField.type}"`,
+          );
+        }
       }
       if (relation.onDelete !== 'cascade' && relation.onDelete !== 'restrict') {
         issue(
