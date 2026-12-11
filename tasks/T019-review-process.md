@@ -153,7 +153,26 @@ real-LLM golden runs with repeats; merging this PR.
 
 ## Report
 
-- **PR:**
-- **Summary:**
+- **PR:** https://github.com/Second24Life/AI-App-Factory/pull/22 (needs label `allow-protected`)
+- **Summary:** Added `docs/review-process.md` (verdict format, CHANGES rules, round-2 rule,
+  escalation list, untrusted-text principle, protected-paths usage), `tasks/_TEMPLATE.md`,
+  `.github/protected-paths.txt`, `scripts/protected-paths.ts` (own glob matcher, no deps;
+  `--stdin` or `--base <ref>` / `PROTECTED_PATHS_BASE`) with unit tests in `test:root`, and a
+  `protected-paths` CI job skipped by label `allow-protected`. `pull_request` also triggers on
+  `labeled`/`unlabeled`, so adding the label re-runs CI. LLM: `AAF_LLM_MAX_TOKENS` +
+  `AAF_LLM_MAX_TOKENS_INTAKE|CODEGEN|FIX` (per-role wins, escalate follows FIX, invalid values
+  ignored) and `AAF_LLM_REASONING_EFFORT` (sent as `reasoning_effort` by openai-compatible
+  only when set). Defaults unchanged. Board: T015/T016/T018 → done, T019 added.
 - **Blocked by:** none
 - **Notes for orchestrator:**
+  - `npm run ci` green locally (Windows, Node 24.13; golden fake 14/14). `npm run test:e2e`:
+    11/14. The 3 failing `codegen: blog posts+comments…` tests fail with `spawn npm ENOENT`
+    because `tests/e2e/smoke.test.ts:241/286/320` (from T016) run `execFile('npm', …)`
+    without a shell, which cannot resolve `npm.cmd` on Windows. They pass on Linux CI. This
+    is not caused by T019 and is outside its `owns:`. Suggested follow-up: spawn npm
+    portably in the e2e smoke test.
+  - The protected-paths check correctly flags this PR itself (exit 1); the owner must add
+    `allow-protected`.
+  - `packages/core/src/planner/llm-port.ts` needed no change: `reasoningEffort` and the
+    per-role limits come from `LlmConfig` inside `asLlmPort`.
+  - Suggested next task: script-driven task status board.
