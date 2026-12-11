@@ -177,3 +177,28 @@ real-LLM golden runs with repeats; merging this PR.
   - `packages/core/src/planner/llm-port.ts` needed no change: `reasoningEffort` and the
     per-role limits come from `LlmConfig` inside `asLlmPort`.
   - Suggested next task: script-driven task status board.
+- **Review round 2 (fixed):**
+  1. Renames: `git diff --no-renames` reports delete(old) + add(new). Test: a real git repo
+     where `AGENTS.md` is renamed and `.github/workflows/ci.yml` moves to `.github/ci.yml`;
+     both are caught.
+  2. Quoted paths: `git diff -z` + NUL split (`--stdin -z` too; in line mode, git-quoted
+     names are unquoted). Test: Cyrillic, `"` and tab names under `.github/workflows/`
+     (fixture repo uses `core.protectNTFS=false`, because Git for Windows refuses those
+     names by default).
+  3. Self-judging: the CI job loads the script and list from `origin/<base>` via `git show`,
+     with no `npm ci`, and runs them with plain `node` (`.mts` copy in `$RUNNER_TEMP`). It
+     falls back to the PR copy, with a `::warning::`, only when a file is absent on base
+     (bootstrap: this PR). The bootstrap path was simulated locally against `origin/master`.
+  - Nits: case-insensitive matching; `//`, `/./` and `..` resolved, and a path escaping the
+    repo exits 2; `AAF_LLM_MAX_TOKENS*` above 1 000 000 (or invalid) is ignored with a warning;
+    the list now also has `package.json`, `package-lock.json`, `.npmrc`, `scripts/golden.ts`,
+    `.github/actions/**`, `.github/CODEOWNERS` and `CODEOWNERS`; added `.github/CODEOWNERS`
+    (owner `@Second24Life`, added to `owns:`); the docs describe branch protection, required
+    checks and Code Owners review.
+  - Mutation check: removing `--no-renames` or `-z` makes the new tests fail.
+  - Residual risk (documented): a PR can edit `ci.yml` to skip the job, and a skipped job
+    counts as passing. This is closed only by owner settings: required check
+    `protected-paths` + "Require review from Code Owners" on `master`. I can't change those
+    settings from here.
+  - Same local result: `npm run ci` green; e2e 11/14 with the same 3 pre-existing Windows
+    `spawn npm ENOENT` failures.
