@@ -27,6 +27,11 @@ export interface LlmCompleteRequest {
   jsonSchema?: LlmJsonSchema;
   /** Soft hint for providers without schema support: reply with JSON. */
   responseFormat?: 'text' | 'json';
+  /**
+   * Reasoning effort hint (`none`, `low`, `medium`, `high`, …). Sent as `reasoning_effort`
+   * by the openai-compatible provider only when set; ignored by anthropic / fake.
+   */
+  reasoningEffort?: string;
   /** Per-request timeout in ms (overrides provider default). */
   timeoutMs?: number;
   signal?: AbortSignal;
@@ -85,6 +90,13 @@ export interface LlmConfig {
   timeoutMs: number;
   /** Max retries for 429 / 5xx. */
   maxRetries: number;
+  /**
+   * Response token limit per role, resolved from `AAF_LLM_MAX_TOKENS[_ROLE]`.
+   * Absent role → caller keeps its built-in default.
+   */
+  maxTokens?: Partial<Record<LlmRole, number>>;
+  /** `AAF_LLM_REASONING_EFFORT`; forwarded per request when set. */
+  reasoningEffort?: string;
 }
 
 export type FetchLike = typeof fetch;

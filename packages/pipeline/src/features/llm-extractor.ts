@@ -47,6 +47,9 @@ const EXTRACTION_SCHEMA = {
   required: ['templateId', 'features', 'entities', 'ui', 'api'],
 } as const;
 
+/** Response token limit for intake; override with `AAF_LLM_MAX_TOKENS[_INTAKE]`. */
+export const INTAKE_DEFAULT_MAX_TOKENS = 2048;
+
 const SYSTEM_PROMPT = [
   'You extract a structured app intake from a natural-language description.',
   'Reply with one JSON object only (no markdown).',
@@ -95,7 +98,10 @@ export class ProviderLlmFeatureExtractor implements FeatureExtractor {
           strict: true,
         },
         temperature: 0,
-        maxTokens: 2048,
+        maxTokens: this.config.maxTokens?.intake ?? INTAKE_DEFAULT_MAX_TOKENS,
+        ...(this.config.reasoningEffort !== undefined
+          ? { reasoningEffort: this.config.reasoningEffort }
+          : {}),
       });
 
       if (result.truncated) {

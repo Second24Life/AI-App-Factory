@@ -72,6 +72,10 @@ export function loadLlmConfig(options: LoadLlmConfigOptions = {}): LlmConfig | u
     timeoutMs,
     maxRetries,
   };
+  const maxTokens = resolveMaxTokens(env);
+  if (maxTokens !== undefined) config.maxTokens = maxTokens;
+  const reasoningEffort = env.AAF_LLM_REASONING_EFFORT?.trim();
+  if (reasoningEffort) config.reasoningEffort = reasoningEffort;
   if (baseUrl !== undefined) config.baseUrl = baseUrl;
   if (env.ANTHROPIC_API_KEY?.trim()) config.anthropicApiKey = env.ANTHROPIC_API_KEY.trim();
   const openaiKey = env.OPENAI_API_KEY?.trim() || env.AAF_LLM_API_KEY?.trim();
@@ -81,6 +85,35 @@ export function loadLlmConfig(options: LoadLlmConfigOptions = {}): LlmConfig | u
 
 export function modelForRole(config: LlmConfig, role: LlmRole): string {
   return config.models[role];
+}
+
+/** Positive integer from env, or `undefined` for unset / invalid (caller keeps its default). */
+export function parsePositiveInt(raw: string | undefined): number | undefined {
+  if (raw === undefined) return undefined;
+  const value = raw.trim();
+  if (!/^\d+$/.test(value)) return undefined;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+/**
+ * Per-role response token limits. Per-role env wins over `AAF_LLM_MAX_TOKENS`.
+ * `escalate` is the fix loop's last tier, so it follows the `fix` override.
+ */
+function resolveMaxTokens(env: NodeJS.ProcessEnv): Partial<Record<LlmRole, number>> | undefined {
+  const global = parsePositiveInt(env.AAF_LLM_MAX_TOKENS);
+  const fix = parsePositiveInt(env.AAF_LLM_MAX_TOKENS_FIX) ?? global;
+  const byRole: Partial<Record<LlmRole, number | undefined>> = {
+    intake: parsePositiveInt(env.AAF_LLM_MAX_TOKENS_INTAKE) ?? global,
+    codegen: parsePositiveInt(env.AAF_LLM_MAX_TOKENS_CODEGEN) ?? global,
+    fix,
+    escalate: fix,
+  };
+  const result: Partial<Record<LlmRole, number>> = {};
+  for (const [role, value] of Object.entries(byRole) as Array<[LlmRole, number | undefined]>) {
+    if (value !== undefined) result[role] = value;
+  }
+  return Object.keys(result).length > 0 ? result : undefined;
 }
 
 function resolveModels(provider: LlmProviderId, env: NodeJS.ProcessEnv): LlmModelRouting {

@@ -29,6 +29,24 @@ Configurable via env (`AAF_LLM_MODEL_*`). Anthropic defaults:
 
 Ollama defaults: `qwen2.5-coder:14b` (optional larger: `qwen3-coder:30b-a3b`).
 
+## Response token limit / reasoning effort
+
+`loadLlmConfig` reads these into `LlmConfig.maxTokens` (per role) and `LlmConfig.reasoningEffort`.
+Both stay **unset** when the env is unset, so request bodies are unchanged.
+
+| Env | Meaning |
+|-----|---------|
+| `AAF_LLM_MAX_TOKENS` | Limit for every role (positive integer) |
+| `AAF_LLM_MAX_TOKENS_INTAKE` | Intake extractor (default 2048) |
+| `AAF_LLM_MAX_TOKENS_CODEGEN` | `asLlmPort` codegen role (default: caller value, else provider 4096) |
+| `AAF_LLM_MAX_TOKENS_FIX` | LLM fixer, also used by `escalate` (default 8192) |
+| `AAF_LLM_REASONING_EFFORT` | Free string (`none`, `low`, `medium`, `high`, …) |
+
+Rules: per-role wins over global; invalid values (non-integer, `<= 0`) are ignored and the
+caller default applies (same no-crash style as `AAF_LLM_TIMEOUT_MS`). `reasoningEffort` is a
+per-request field: `openai-compatible` sends it as `reasoning_effort` only when set
+(`none` disables thinking in Ollama); `anthropic` and `fake` ignore it.
+
 ## Safety
 
 API keys are never logged. Error messages redact secrets. No network is used when the provider is `fake` or when the CLI omits `--llm`.

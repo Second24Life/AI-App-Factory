@@ -128,4 +128,50 @@ describe('OpenAiCompatibleLlmProvider', () => {
       },
     );
   });
+  it('sends reasoning_effort only when set', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+        status: 200,
+      });
+    };
+    const provider = createOpenAiCompatibleLlmProvider({
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'm',
+      fetchImpl,
+      maxRetries: 0,
+    });
+
+    await provider.complete({ messages: [{ role: 'user', content: 'x' }] });
+    await provider.complete({
+      messages: [{ role: 'user', content: 'x' }],
+      reasoningEffort: 'none',
+    });
+    await provider.complete({ messages: [{ role: 'user', content: 'x' }], reasoningEffort: ' ' });
+
+    assert.equal('reasoning_effort' in bodies[0]!, false);
+    assert.deepEqual(Object.keys(bodies[0]!), ['model', 'messages', 'max_tokens']);
+    assert.equal(bodies[0]!.max_tokens, 4096);
+    assert.equal(bodies[1]!.reasoning_effort, 'none');
+    assert.equal('reasoning_effort' in bodies[2]!, false);
+  });
+
+  it('passes maxTokens through as max_tokens', async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl: typeof fetch = async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), {
+        status: 200,
+      });
+    };
+    const provider = createOpenAiCompatibleLlmProvider({
+      baseUrl: 'http://localhost:11434/v1',
+      defaultModel: 'm',
+      fetchImpl,
+      maxRetries: 0,
+    });
+    await provider.complete({ messages: [{ role: 'user', content: 'x' }], maxTokens: 16000 });
+    assert.equal(body.max_tokens, 16000);
+  });
 });
