@@ -11,6 +11,7 @@ owns:
   - docs/review-process.md
   - tasks/_TEMPLATE.md
   - .github/protected-paths.txt
+  - .github/CODEOWNERS
   - scripts/protected-paths.ts
   - scripts/protected-paths.test.ts
   - .github/workflows/ci.yml

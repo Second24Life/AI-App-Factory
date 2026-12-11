@@ -107,29 +107,70 @@ separate tasks.
 ## 6. Protected paths check
 
 [`.github/protected-paths.txt`](../.github/protected-paths.txt) lists globs (one per
-line, `#` comments) for files whose change needs owner approval: CI workflows, the
-check itself, agent rules, and root tooling config. Tests are deliberately not listed —
-a weakened test is a reviewer `CHANGES` item (§2), not a hard gate.
+line, `#` comments) for files whose change needs owner approval: CI workflows and
+actions, the check itself, code ownership, agent rules, package manifests / lockfile /
+`.npmrc`, the golden harness, and root tooling config. Tests are deliberately not
+listed — a weakened test is a reviewer `CHANGES` item (§2), not a hard gate.
+[`.github/CODEOWNERS`](../.github/CODEOWNERS) names the owner for the same paths; keep
+the two files in sync.
 
-The CI job `protected-paths` runs on every pull request and fails if the PR touches a
-protected file. The owner approves by adding the PR label **`allow-protected`**; the
-job is then skipped. Adding or removing the label re-runs CI.
+### How the CI job works
 
-Run it locally:
+The job `protected-paths` runs on every pull request and fails if the PR touches a
+protected file. The owner approves by adding the PR label **`allow-protected`**; the job
+is then skipped. Adding or removing the label re-runs CI.
+
+The PR must not be able to judge itself, so the job:
+
+- takes `scripts/protected-paths.ts` and `.github/protected-paths.txt` from the **base
+  branch** (`git show origin/<base>:…`), not from the PR checkout;
+- does not run `npm ci` (no PR lockfile, no install scripts); the script imports only
+  `node:` modules and Node 24 runs it directly;
+- **bootstrap:** only when a file is absent on the base branch (the PR that introduces
+  the check), it falls back to the PR's copy and prints a warning.
+
+Changed files come from `git diff -z --name-only --no-renames <base>...HEAD`:
+`--no-renames` reports a rename as delete(old) + add(new), so moving a protected file
+away is caught; `-z` keeps names verbatim (no `core.quotePath` quoting of non-ASCII,
+quotes or tabs).
+
+### Branch protection (owner setup, GitHub settings)
+
+The job alone is advisory. A PR can edit `.github/workflows/ci.yml` (which runs from
+the PR's merge commit) to drop or skip the job — and a skipped job counts as passing.
+So on `master` the owner enables:
+
+1. **Require status checks to pass** with `protected-paths` (and
+   `lint-typecheck-test`) as required checks.
+2. **Require review from Code Owners**, so any change to the paths in `CODEOWNERS`
+   (including the workflow and this check) needs the owner's approving review.
+3. Optionally restrict who can add labels (only maintainers should apply
+   `allow-protected`).
+
+### Run it locally
 
 ```bash
 # Against a base ref (three-dot diff: changes since the merge base)
-node --import tsx scripts/protected-paths.ts --base origin/master
+node scripts/protected-paths.ts --base origin/master
 
-# Or pipe a file list
-git diff --name-only master...HEAD | node --import tsx scripts/protected-paths.ts --stdin
+# Or pipe a file list (NUL-separated with -z; one per line also works and
+# git-quoted names are unquoted)
+git diff -z --name-only --no-renames master...HEAD | node scripts/protected-paths.ts --stdin -z
+
+# Another list file
+node scripts/protected-paths.ts --base origin/master --list path/to/protected-paths.txt
 ```
 
-Exit code `0` = no protected change, `1` = protected files touched (they are listed),
-`2` = usage or git error. The base ref can also come from env `PROTECTED_PATHS_BASE`.
+On Node 22 use `node --import tsx scripts/protected-paths.ts …` instead. Exit code `0` =
+no protected change, `1` = protected files touched (listed as JSON strings), `2` = usage
+or git error, or a path that escapes the repository root. The base ref can also come
+from env `PROTECTED_PATHS_BASE`.
 
-Glob syntax: `**` matches any depth (including none), `*` matches within one path
-segment, `?` one character; everything else is literal and case-sensitive. Windows `\`
-separators are normalized to `/`. The matcher is a small function in the script rather
-than `path.matchesGlob`, which is still experimental on Node 22 and depends on the host
-path separator; this keeps results identical on Windows and Linux with no dependency.
+Paths are normalized before matching: `\` → `/`, `//`, `/./` and inner `..` are
+resolved, a leading `./` or `/` is dropped; a path that resolves outside the repo
+(`../x`) is rejected. Glob syntax: `**` matches any depth (including none), `*` matches
+within one path segment, `?` one character; everything else is literal. Matching is
+**case-insensitive**, so `agents.md` cannot slip past on Windows / macOS file systems.
+The matcher is a small function in the script rather than `path.matchesGlob`, which is
+still experimental on Node 22 and depends on the host path separator; this keeps
+results identical on Windows and Linux with no dependency.
