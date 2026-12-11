@@ -42,7 +42,7 @@ LLM environment (optional, only with --llm):
   AAF_LLM_MAX_TOKENS_INTAKE | _CODEGEN | _FIX
                              Per-role limit; wins over AAF_LLM_MAX_TOKENS
                              (defaults: intake 2048, fix 8192, otherwise provider 4096;
-                             invalid values fall back to the defaults)
+                             invalid or > 1000000 fall back to the defaults)
   AAF_LLM_REASONING_EFFORT   e.g. none | low | medium | high; sent as reasoning_effort by
                              openai-compatible only when set (none disables Ollama thinking)
 

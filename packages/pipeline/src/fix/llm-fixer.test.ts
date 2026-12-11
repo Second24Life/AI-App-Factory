@@ -270,11 +270,19 @@ describe('LlmFixer', () => {
     assert.equal(provider.calls[1]!.maxTokens, 24000);
   });
 
-  it('falls back to the default fix limit for an invalid env value', async () => {
-    const config = loadLlmConfig({ provider: 'fake', env: { AAF_LLM_MAX_TOKENS: 'lots' } })!;
-    const provider = createFakeLlmProvider({ defaultText: 'not-json' });
-    await createLlmFixer({ provider, config }).fix(failure(), new Map());
-    assert.equal(provider.calls[0]!.maxTokens, 8192);
+  it('falls back to the default fix limit for an invalid or too large env value', async () => {
+    for (const bad of ['lots', '2000000']) {
+      const warnings: string[] = [];
+      const config = loadLlmConfig({
+        provider: 'fake',
+        env: { AAF_LLM_MAX_TOKENS: bad },
+        onWarning: (m) => warnings.push(m),
+      })!;
+      const provider = createFakeLlmProvider({ defaultText: 'not-json' });
+      await createLlmFixer({ provider, config }).fix(failure(), new Map());
+      assert.equal(provider.calls[0]!.maxTokens, 8192, bad);
+      assert.equal(warnings.length, 1, bad);
+    }
   });
 
   it('PoC: malicious package.json scripts never apply and never execute', async () => {

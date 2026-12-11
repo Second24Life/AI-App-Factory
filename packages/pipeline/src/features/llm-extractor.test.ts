@@ -66,7 +66,11 @@ describe('ProviderLlmFeatureExtractor', () => {
   });
 
   it('falls back to the default limit for an invalid env value', async () => {
-    const config = loadLlmConfig({ provider: 'fake', env: { AAF_LLM_MAX_TOKENS_INTAKE: '-1' } })!;
+    const config = loadLlmConfig({
+      provider: 'fake',
+      env: { AAF_LLM_MAX_TOKENS_INTAKE: '-1' },
+      onWarning: () => {},
+    })!;
     const provider = createFakeLlmProvider({ defaultText: 'NOT JSON' });
     await new ProviderLlmFeatureExtractor({ provider, config }).extract('todo API');
     assert.equal(provider.calls[0]!.maxTokens, 2048);

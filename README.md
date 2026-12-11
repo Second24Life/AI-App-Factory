@@ -132,7 +132,7 @@ Local reasoning models can spend the whole response budget on thinking and fail 
 | `AAF_LLM_MAX_TOKENS_INTAKE` / `_CODEGEN` / `_FIX` | Per-role limit, wins over `AAF_LLM_MAX_TOKENS` (`_FIX` also covers escalate) |
 | `AAF_LLM_REASONING_EFFORT` | e.g. `none` / `low` / `medium` / `high`; sent as `reasoning_effort` by `openai-compatible` only when set (`none` disables Ollama thinking); ignored by Anthropic |
 
-Defaults are unchanged when unset: intake 2048, fix/escalate 8192, otherwise the provider default 4096. Invalid values (non-integer, `<= 0`) are ignored.
+Defaults are unchanged when unset: intake 2048, fix/escalate 8192, otherwise the provider default 4096. Invalid values (non-integer, `<= 0`, or above `1000000`) are ignored with a warning on stderr.
 
 ```bash
 AAF_LLM_MAX_TOKENS=16000 AAF_LLM_REASONING_EFFORT=none \

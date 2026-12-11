@@ -42,8 +42,9 @@ Both stay **unset** when the env is unset, so request bodies are unchanged.
 | `AAF_LLM_MAX_TOKENS_FIX` | LLM fixer, also used by `escalate` (default 8192) |
 | `AAF_LLM_REASONING_EFFORT` | Free string (`none`, `low`, `medium`, `high`, …) |
 
-Rules: per-role wins over global; invalid values (non-integer, `<= 0`) are ignored and the
-caller default applies (same no-crash style as `AAF_LLM_TIMEOUT_MS`). `reasoningEffort` is a
+Rules: per-role wins over global; invalid values (non-integer, `<= 0`, or above
+`MAX_TOKENS_LIMIT` = 1 000 000) are ignored with a warning (`onWarning`, default
+`console.warn`) and the caller default applies — no crash. `reasoningEffort` is a
 per-request field: `openai-compatible` sends it as `reasoning_effort` only when set
 (`none` disables thinking in Ollama); `anthropic` and `fake` ignore it.
 

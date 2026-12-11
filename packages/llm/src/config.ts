@@ -22,12 +22,16 @@ export const DEFAULT_OLLAMA_MODELS: LlmModelRouting = {
 export const DEFAULT_OPENAI_COMPAT_BASE_URL = 'http://localhost:11434/v1';
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const DEFAULT_MAX_RETRIES = 2;
+/** Upper bound for `AAF_LLM_MAX_TOKENS*`; larger values are ignored with a warning. */
+export const MAX_TOKENS_LIMIT = 1_000_000;
 
 export interface LoadLlmConfigOptions {
   /** Explicit provider (CLI). Env used when omitted. */
   provider?: LlmProviderId;
   baseUrl?: string;
   env?: NodeJS.ProcessEnv;
+  /** Receives config warnings (ignored env values). Default: `console.warn` (stderr). */
+  onWarning?: (message: string) => void;
 }
 
 /** Parse provider id; returns `undefined` for empty / unknown (caller keeps offline default). */
@@ -72,7 +76,7 @@ export function loadLlmConfig(options: LoadLlmConfigOptions = {}): LlmConfig | u
     timeoutMs,
     maxRetries,
   };
-  const maxTokens = resolveMaxTokens(env);
+  const maxTokens = resolveMaxTokens(env, options.onWarning ?? ((m) => console.warn(m)));
   if (maxTokens !== undefined) config.maxTokens = maxTokens;
   const reasoningEffort = env.AAF_LLM_REASONING_EFFORT?.trim();
   if (reasoningEffort) config.reasoningEffort = reasoningEffort;
@@ -97,15 +101,41 @@ export function parsePositiveInt(raw: string | undefined): number | undefined {
 }
 
 /**
+ * One `AAF_LLM_MAX_TOKENS*` value: integer in 1..MAX_TOKENS_LIMIT, else `undefined`.
+ * A set-but-rejected value produces a warning (never the raw value of other env vars).
+ */
+function parseTokenLimit(
+  name: string,
+  raw: string | undefined,
+  warn: (message: string) => void,
+): number | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined;
+  const value = parsePositiveInt(raw);
+  if (value === undefined) {
+    warn(`${name} must be a positive integer; ignoring it and using the default.`);
+    return undefined;
+  }
+  if (value > MAX_TOKENS_LIMIT) {
+    warn(`${name}=${value} exceeds ${MAX_TOKENS_LIMIT}; ignoring it and using the default.`);
+    return undefined;
+  }
+  return value;
+}
+
+/**
  * Per-role response token limits. Per-role env wins over `AAF_LLM_MAX_TOKENS`.
  * `escalate` is the fix loop's last tier, so it follows the `fix` override.
  */
-function resolveMaxTokens(env: NodeJS.ProcessEnv): Partial<Record<LlmRole, number>> | undefined {
-  const global = parsePositiveInt(env.AAF_LLM_MAX_TOKENS);
-  const fix = parsePositiveInt(env.AAF_LLM_MAX_TOKENS_FIX) ?? global;
+function resolveMaxTokens(
+  env: NodeJS.ProcessEnv,
+  warn: (message: string) => void,
+): Partial<Record<LlmRole, number>> | undefined {
+  const read = (name: string): number | undefined => parseTokenLimit(name, env[name], warn);
+  const global = read('AAF_LLM_MAX_TOKENS');
+  const fix = read('AAF_LLM_MAX_TOKENS_FIX') ?? global;
   const byRole: Partial<Record<LlmRole, number | undefined>> = {
-    intake: parsePositiveInt(env.AAF_LLM_MAX_TOKENS_INTAKE) ?? global,
-    codegen: parsePositiveInt(env.AAF_LLM_MAX_TOKENS_CODEGEN) ?? global,
+    intake: read('AAF_LLM_MAX_TOKENS_INTAKE') ?? global,
+    codegen: read('AAF_LLM_MAX_TOKENS_CODEGEN') ?? global,
     fix,
     escalate: fix,
   };
