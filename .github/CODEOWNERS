@@ -1,0 +1,27 @@
+# Code owners for protected paths (mirror of .github/protected-paths.txt).
+# With branch protection "Require review from Code Owners", a PR touching these
+# paths cannot merge without the owner's approving review.
+
+# CI, the protected-paths check, and code ownership
+/.github/workflows/ @Second24Life
+/.github/actions/ @Second24Life
+/.github/protected-paths.txt @Second24Life
+/.github/CODEOWNERS @Second24Life
+/CODEOWNERS @Second24Life
+/scripts/protected-paths.ts @Second24Life
+/scripts/golden.ts @Second24Life
+
+# Agent rules
+/AGENTS.md @Second24Life
+/CLAUDE.md @Second24Life
+/.cursor/rules/ @Second24Life
+
+# Dependencies and install config
+/package.json @Second24Life
+/package-lock.json @Second24Life
+/.npmrc @Second24Life
+
+# Root tooling config
+/eslint.config.js @Second24Life
+/tsconfig.json @Second24Life
+/.prettierrc.json @Second24Life

@@ -118,6 +118,12 @@ Cloud / Cursor agents in this org may also use the suffix form `cursor/<slug>-XX
 - Do not force-push to `master`  
 - Do not merge your own PR unless the orchestrator / owner explicitly says so  
 
+### Review & task specs
+
+- Reviews follow [docs/review-process.md](./docs/review-process.md): `VERDICT: PASS|CHANGES` format, what may block, when to escalate to the owner.
+- New task files start from [tasks/_TEMPLATE.md](./tasks/_TEMPLATE.md) (every acceptance criterion has a `Verify:` command).
+- Files in [.github/protected-paths.txt](./.github/protected-paths.txt) need owner approval: CI fails unless the PR has the `allow-protected` label.
+
 ### CI
 
 If CI is configured, PR must be green (lint, typecheck, tests that exist) before “done”.

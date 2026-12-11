@@ -11,6 +11,9 @@ export const LLM_PATCH_MAX_FILES = 8;
 export const LLM_PATCH_MAX_FILE_BYTES = 200_000;
 export const LLM_PATCH_MAX_TOTAL_BYTES = 500_000;
 
+/** Response token limit for fix / escalate; override with `AAF_LLM_MAX_TOKENS[_FIX]`. */
+export const FIX_DEFAULT_MAX_TOKENS = 8192;
+
 const PATCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -112,7 +115,10 @@ export class LlmFixer implements Fixer {
           strict: true,
         },
         temperature: 0,
-        maxTokens: 8192,
+        maxTokens: this.config.maxTokens?.[this.role] ?? FIX_DEFAULT_MAX_TOKENS,
+        ...(this.config.reasoningEffort !== undefined
+          ? { reasoningEffort: this.config.reasoningEffort }
+          : {}),
       });
       if (result.truncated) return null;
       raw = result.text;

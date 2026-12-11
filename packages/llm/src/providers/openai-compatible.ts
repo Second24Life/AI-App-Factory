@@ -67,6 +67,9 @@ export class OpenAiCompatibleLlmProvider implements LlmProvider {
       max_tokens: request.maxTokens ?? 4096,
     };
     if (request.temperature !== undefined) body.temperature = request.temperature;
+    // Only when explicitly configured: e.g. `none` turns off thinking in Ollama.
+    const reasoningEffort = request.reasoningEffort?.trim();
+    if (reasoningEffort) body.reasoning_effort = reasoningEffort;
     if (request.jsonSchema !== undefined) {
       body.response_format = {
         type: 'json_schema',

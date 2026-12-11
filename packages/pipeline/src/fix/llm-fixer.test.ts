@@ -245,6 +245,46 @@ describe('LlmFixer', () => {
     assert.equal(patch, null);
   });
 
+  it('uses the default fix token limit and no reasoning effort when env is unset', async () => {
+    const config = loadLlmConfig({ provider: 'fake', env: {} })!;
+    const provider = createFakeLlmProvider({ defaultText: 'not-json' });
+    await createLlmFixer({ provider, config }).fix(failure(), new Map());
+    assert.equal(provider.calls[0]!.maxTokens, 8192);
+    assert.equal('reasoningEffort' in provider.calls[0]!, false);
+  });
+
+  it('honors AAF_LLM_MAX_TOKENS_FIX over the global limit (fix and escalate)', async () => {
+    const config = loadLlmConfig({
+      provider: 'fake',
+      env: {
+        AAF_LLM_MAX_TOKENS: '16000',
+        AAF_LLM_MAX_TOKENS_FIX: '24000',
+        AAF_LLM_REASONING_EFFORT: 'high',
+      },
+    })!;
+    const provider = createFakeLlmProvider({ defaultText: 'not-json' });
+    await createLlmFixer({ provider, config }).fix(failure(), new Map());
+    await createLlmFixer({ provider, config, role: 'escalate' }).fix(failure(), new Map());
+    assert.equal(provider.calls[0]!.maxTokens, 24000);
+    assert.equal(provider.calls[0]!.reasoningEffort, 'high');
+    assert.equal(provider.calls[1]!.maxTokens, 24000);
+  });
+
+  it('falls back to the default fix limit for an invalid or too large env value', async () => {
+    for (const bad of ['lots', '2000000']) {
+      const warnings: string[] = [];
+      const config = loadLlmConfig({
+        provider: 'fake',
+        env: { AAF_LLM_MAX_TOKENS: bad },
+        onWarning: (m) => warnings.push(m),
+      })!;
+      const provider = createFakeLlmProvider({ defaultText: 'not-json' });
+      await createLlmFixer({ provider, config }).fix(failure(), new Map());
+      assert.equal(provider.calls[0]!.maxTokens, 8192, bad);
+      assert.equal(warnings.length, 1, bad);
+    }
+  });
+
   it('PoC: malicious package.json scripts never apply and never execute', async () => {
     const dir = await mkdtemp(path.join(os.tmpdir(), 'aaf-llm-poc-'));
     const marker = path.join(dir, 'PWNED');

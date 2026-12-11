@@ -1,0 +1,32 @@
+# Protected paths — changes here need explicit owner approval.
+# CI job `protected-paths` fails a PR that touches any of these unless the PR has
+# the label `allow-protected`. One glob per line; `#` starts a comment.
+# Globs: `**` any depth, `*` within one path segment, `?` one character.
+# Matching is case-insensitive. Keep .github/CODEOWNERS in sync with this list.
+#
+# Tests are intentionally NOT listed: weakened or deleted tests are a reviewer
+# CHANGES item (see docs/review-process.md), not a hard gate.
+
+# CI, the check itself, and code ownership
+.github/workflows/**
+.github/actions/**
+.github/protected-paths.txt
+.github/CODEOWNERS
+CODEOWNERS
+scripts/protected-paths.ts
+scripts/golden.ts
+
+# Agent rules
+AGENTS.md
+CLAUDE.md
+.cursor/rules/**
+
+# Dependencies and install config (npm lifecycle scripts run in CI)
+package.json
+package-lock.json
+.npmrc
+
+# Root tooling config
+eslint.config.js
+tsconfig.json
+.prettierrc.json

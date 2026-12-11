@@ -5,6 +5,8 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+    # labeled/unlabeled: re-evaluate the protected-paths job when `allow-protected` changes.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
   lint-typecheck-test:
@@ -37,3 +39,51 @@ jobs:
 
       - name: Golden (fake provider only)
         run: npm run golden -- --provider fake
+
+  # Fails a PR that touches `.github/protected-paths.txt` globs.
+  # Owner approval = PR label `allow-protected` (job is skipped). See docs/review-process.md.
+  # The checker and the list are taken from the BASE branch, not from the PR, and there is
+  # no `npm ci` here, so a PR cannot weaken the check that judges it (or tamper via
+  # install scripts). The script imports only `node:` modules; Node 24 runs TS directly.
+  protected-paths:
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'allow-protected')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Full history so `git diff base...HEAD` can find the merge base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Load checker and list from base branch
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          load() {
+            local src="$1" dest="$2"
+            if git cat-file -e "${BASE}:${src}" 2>/dev/null; then
+              git show "${BASE}:${src}" > "${dest}"
+            else
+              # Bootstrap only: the base branch does not have this file yet.
+              echo "::warning::${src} is absent on ${BASE}; using the PR's copy (bootstrap)."
+              cp "${src}" "${dest}"
+            fi
+          }
+          load scripts/protected-paths.ts "${RUNNER_TEMP}/protected-paths.mts"
+          load .github/protected-paths.txt "${RUNNER_TEMP}/protected-paths.txt"
+
+      - name: Check protected paths
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: >-
+          node "${RUNNER_TEMP}/protected-paths.mts"
+          --base "${BASE}"
+          --list "${RUNNER_TEMP}/protected-paths.txt"

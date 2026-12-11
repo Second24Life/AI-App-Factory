@@ -17,7 +17,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:root && npm run test:workspaces",
-    "test:root": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:root": "node --import tsx --test \"src/**/*.test.ts\" \"scripts/**/*.test.ts\"",
     "test:workspaces": "npm test --workspaces --if-present",
     "test:e2e": "node --import tsx --test \"tests/e2e/**/*.test.ts\"",
     "golden": "node --import tsx scripts/golden.ts",

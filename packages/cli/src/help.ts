@@ -37,6 +37,15 @@ Notes:
   temp copy and packages the fixed tree only when green.
   Without --llm the factory stays fully offline (identical to previous releases).
 
+LLM environment (optional, only with --llm):
+  AAF_LLM_MAX_TOKENS         Response token limit for all roles (positive integer)
+  AAF_LLM_MAX_TOKENS_INTAKE | _CODEGEN | _FIX
+                             Per-role limit; wins over AAF_LLM_MAX_TOKENS
+                             (defaults: intake 2048, fix 8192, otherwise provider 4096;
+                             invalid or > 1000000 fall back to the defaults)
+  AAF_LLM_REASONING_EFFORT   e.g. none | low | medium | high; sent as reasoning_effort by
+                             openai-compatible only when set (none disables Ollama thinking)
+
 Exit codes:
   0  pipeline completed with template-backed generation
   1  runtime / pipeline failure (prompt unreadable, stage error, validation failed)

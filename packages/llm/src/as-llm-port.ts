@@ -20,15 +20,20 @@ export function asLlmPort(options: AsLlmPortOptions): LlmPort {
   const role = options.role ?? 'codegen';
   const model = options.model ?? modelForRole(options.config, role);
   const name = `${options.provider.id}:${model}`;
+  const configuredMaxTokens = options.config.maxTokens?.[role];
+  const reasoningEffort = options.config.reasoningEffort;
 
   return {
     name,
     async complete(request: LlmRequest): Promise<LlmResponse> {
+      // Env override (`AAF_LLM_MAX_TOKENS[_ROLE]`) wins; otherwise keep the caller's value.
+      const maxTokens = configuredMaxTokens ?? request.maxTokens;
       const result = await options.provider.complete({
         ...(request.system !== undefined ? { system: request.system } : {}),
         messages: [{ role: 'user', content: request.prompt }],
         model,
-        ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
+        ...(maxTokens !== undefined ? { maxTokens } : {}),
+        ...(reasoningEffort !== undefined ? { reasoningEffort } : {}),
         ...(request.responseFormat !== undefined ? { responseFormat: request.responseFormat } : {}),
         ...(request.signal !== undefined ? { signal: request.signal } : {}),
       });
