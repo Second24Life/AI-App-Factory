@@ -5,6 +5,8 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+    # labeled/unlabeled: re-evaluate the protected-paths job when `allow-protected` changes.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
   lint-typecheck-test:
@@ -37,3 +39,30 @@ jobs:
 
       - name: Golden (fake provider only)
         run: npm run golden -- --provider fake
+
+  # Fails a PR that touches `.github/protected-paths.txt` globs.
+  # Owner approval = PR label `allow-protected` (job is skipped). See docs/review-process.md.
+  protected-paths:
+    if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'allow-protected')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Full history so `git diff base...HEAD` can find the merge base.
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Check protected paths
+        env:
+          PROTECTED_PATHS_BASE: origin/${{ github.base_ref }}
+        run: node --import tsx scripts/protected-paths.ts

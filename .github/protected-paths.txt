@@ -1,0 +1,22 @@
+# Protected paths — changes here need explicit owner approval.
+# CI job `protected-paths` fails a PR that touches any of these unless the PR has
+# the label `allow-protected`. One glob per line; `#` starts a comment.
+# Globs: `**` any depth, `*` within one path segment, `?` one character.
+#
+# Tests are intentionally NOT listed: weakened or deleted tests are a reviewer
+# CHANGES item (see docs/review-process.md), not a hard gate.
+
+# CI and the check itself
+.github/workflows/**
+.github/protected-paths.txt
+scripts/protected-paths.ts
+
+# Agent rules
+AGENTS.md
+CLAUDE.md
+.cursor/rules/**
+
+# Root tooling config
+eslint.config.js
+tsconfig.json
+.prettierrc.json
